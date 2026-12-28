@@ -31,6 +31,7 @@ export default {
         const user = await env.USERS.get("user:" + username, "json");
 
         if (path === "/api/register") {
+          if (env.INVITE_CODE && String(body.invite || "").trim() !== env.INVITE_CODE.trim()) return json({ error: "Wrong invite code." }, 403);
           if (user) return json({ error: "That username is taken." }, 409);
           const salt = random();
           await env.USERS.put("user:" + username, JSON.stringify({ salt, hash: await sha(salt + key) }));
