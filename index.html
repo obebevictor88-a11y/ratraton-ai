@@ -140,6 +140,14 @@ footer {
   font-size: 11px;
   padding: 12px;
 }
+
+.newchat { padding: 8px 10px; }
+.badge { display: none; }
+#auth { max-width: 360px; margin: 60px auto; padding: 0 18px; text-align: center; }
+#auth input { display: block; width: 100%; margin: 10px 0; background: #171c2b; border: 1px solid #343a50; border-radius: 12px; }
+#auth button { width: 100%; margin-top: 8px; }
+#authError { color: #ff9b9b; min-height: 20px; }
+[hidden] { display: none !important; }
 </style>
 </head>
 
@@ -147,10 +155,22 @@ footer {
 
 <header>
   <div class="logo">✦ RATRATON AI</div>
-  <div class="badge">AI ASSISTANT</div>
+  <div id="menu" hidden>
+    <button class="newchat" onclick="newChat()">New chat</button>
+    <button class="newchat" onclick="logout()">Log out</button>
+  </div>
 </header>
 
-<main>
+<div id="auth">
+  <h2>Welcome</h2>
+  <input id="username" placeholder="Username" autocapitalize="none" autocomplete="username">
+  <input id="password" type="password" placeholder="Password (8 or more characters)" autocomplete="current-password">
+  <p id="authError"></p>
+  <button onclick="enter('login')">Log in</button>
+  <button class="newchat" onclick="enter('register')">Register</button>
+</div>
+
+<main id="app" hidden>
 
 <section class="welcome" id="welcome">
   <h1>Hello, I'm <span>RATRATON</span></h1>
@@ -161,7 +181,7 @@ footer {
 
 </main>
 
-<div class="input-area">
+<div class="input-area" id="bar" hidden>
   <div class="input-box">
     <input id="question" placeholder="Ask RATRATON anything..."
     onkeydown="if(event.key==='Enter')sendMessage()">
@@ -171,55 +191,125 @@ footer {
 </div>
 
 <script>
-const history = [];
+const $ = id => document.getElementById(id);
+let token = "", username = "", history = [], busy = false;
+try {
+  token = localStorage.getItem("token") || "";
+  username = localStorage.getItem("username") || "";
+} catch (e) {}
+
+const save = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+
+async function api(path, body) {
+  const response = await fetch("/api/" + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+    body: JSON.stringify(body)
+  });
+  const data = await response.json();
+  return { status: response.status, data };
+}
+
+// Scramble the password on the phone before sending it
+async function scramble(name, password) {
+  const enc = new TextEncoder();
+  const base = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt: enc.encode("ratraton:" + name), iterations: 310000 }, base, 256);
+  return [...new Uint8Array(bits)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function enter(action) {
+  const name = $("username").value.trim().toLowerCase();
+  const password = $("password").value;
+  if (!name || password.length < 8) {
+    $("authError").textContent = "Enter a username and at least 8 characters for the password.";
+    return;
+  }
+  $("authError").textContent = "Please wait...";
+  try {
+    const { data } = await api(action, { username: name, key: await scramble(name, password) });
+    if (!data.token) { $("authError").textContent = data.error; return; }
+    token = data.token;
+    username = data.username;
+    save("token", token);
+    save("username", username);
+    $("password").value = "";
+    $("authError").textContent = "";
+    showChat();
+  } catch (e) {
+    $("authError").textContent = "Connection error. Please try again.";
+  }
+}
+
+function addMessage(text, who) {
+  const div = document.createElement("div");
+  div.className = "message " + who;
+  div.textContent = text;
+  $("chat").appendChild(div);
+  $("welcome").style.display = "none";
+  window.scrollTo(0, document.body.scrollHeight);
+  return div;
+}
+
+function draw() {
+  $("chat").textContent = "";
+  $("welcome").style.display = "";
+  history.forEach(m => addMessage(m.content, m.role === "user" ? "user" : "ai"));
+}
+
+function showChat() {
+  try { history = JSON.parse(localStorage.getItem("chat:" + username)) || []; } catch (e) { history = []; }
+  $("auth").hidden = true;
+  $("app").hidden = $("bar").hidden = $("menu").hidden = false;
+  draw();
+}
+
+function showLogin(message) {
+  token = "";
+  save("token", "");
+  $("auth").hidden = false;
+  $("app").hidden = $("bar").hidden = $("menu").hidden = true;
+  $("authError").textContent = message || "";
+}
+
+function newChat() {
+  if (busy) return;
+  history = [];
+  save("chat:" + username, "[]");
+  draw();
+}
+
+async function logout() {
+  if (busy) return;
+  try { await api("logout", {}); } catch (e) {}
+  showLogin();
+}
 
 async function sendMessage() {
-  const input = document.getElementById("question");
-  const chat = document.getElementById("chat");
-  const welcome = document.getElementById("welcome");
-
-  const question = input.value.trim();
-
-  if (!question) return;
-
-  welcome.style.display = "none";
-
-  const user = document.createElement("div");
-  user.className = "message user";
-  user.textContent = question;
-  chat.appendChild(user);
-
-  input.value = "";
-
-  const reply = document.createElement("div");
-  reply.className = "message ai";
-  reply.textContent = "Thinking...";
-chat.appendChild(reply);
-
-try {
-  const response = await fetch(
-    "https://ratraton-ai.obebevictor88.workers.dev",
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({ message: question, history: history.slice(-10) })
+  const question = $("question").value.trim();
+  if (!question || busy) return;
+  busy = true;
+  addMessage(question, "user");
+  $("question").value = "";
+  const reply = addMessage("Thinking...", "ai");
+  try {
+    const { status, data } = await api("chat", { message: question, history: history.slice(-10) });
+    if (status === 401) showLogin(data.error);
+    reply.textContent = data.reply || data.error || "Error " + status;
+    if (data.reply) {
+      history.push({ role: "user", content: question }, { role: "assistant", content: data.reply });
+      history = history.slice(-100);
+      save("chat:" + username, JSON.stringify(history));
     }
-  );
-
-  const data = await response.json();
-  reply.textContent = data.reply || data.error || "HTTP " + response.status;
-  if (data.reply) history.push(
-    { role: "user", content: question },
-    { role: "assistant", content: data.reply }
-  );
-} catch (error) {
-  reply.textContent = "Connection error. Please try again.";
+  } catch (e) {
+    reply.textContent = "Connection error. Please try again.";
+  }
+  busy = false;
+  window.scrollTo(0, document.body.scrollHeight);
 }
 
-window.scrollTo(0, document.body.scrollHeight);
-}
+if (token) showChat();
 </script>
 
 </body>
