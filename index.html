@@ -207,8 +207,7 @@ try {
   );
 
   const data = await response.json();
-  reply.textContent = data.reply || data.error || "No response received.";
-
+  reply.textContent = data.reply || data.error || "HTTP " + response.status;
 } catch (error) {
   reply.textContent = "Connection error. Please try again.";
 }
