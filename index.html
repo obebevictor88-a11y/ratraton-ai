@@ -13,6 +13,7 @@ html, body { margin:0; height:100%; }
 body { background:var(--bg); color:var(--text); font:16px/1.6 system-ui,sans-serif; }
 button, input, textarea { font:inherit; color:inherit; }
 input, textarea { font-size:16px; }
+select { font:inherit; font-size:16px; color:var(--text); background:var(--card); border:1px solid var(--line); border-radius:10px; padding:6px; }
 button { background:none; border:0; border-radius:10px; padding:8px 12px; cursor:pointer; }
 .main { background:var(--accent); color:#fff; }
 #auth { max-width:360px; margin:auto; padding:70px 20px; text-align:center; }
@@ -49,11 +50,18 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
 <div id="app" hidden>
   <header>
     <button aria-label="Chat history" onclick="$('side').hidden=false">☰</button>
-    <b>✦ RATRATON AI</b>
+    <select id="model" aria-label="Model" onchange="save('model', this.value)">
+      <option value="smart">RATRATON Smart</option>
+      <option value="fast">RATRATON Fast</option>
+      <option value="vision">RATRATON Vision</option>
+    </select>
     <button aria-label="New chat" onclick="newChat()">＋</button>
   </header>
   <div id="chat"></div>
+  <div id="picked" class="note" style="text-align:center" hidden>📷 Photo attached <button onclick="clearPhoto()">Remove</button></div>
   <div class="composer">
+    <button aria-label="Add photo" onclick="$('photo').click()">📷</button>
+    <input id="photo" type="file" accept="image/*" hidden onchange="pickPhoto(this.files[0])">
     <textarea id="question" rows="1" placeholder="Ask RATRATON anything..."></textarea>
     <button class="main" aria-label="Send" onclick="sendMessage()">↑</button>
   </div>
@@ -65,8 +73,8 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
   <button class="main" onclick="newChat()">New chat</button>
   <div id="list"></div>
   <details class="note"><summary>About and privacy</summary>
-    <p>Made by obebevictor88. Runs on GPT-OSS 120B, an open model from OpenAI, through Groq.</p>
-    <p>Chats are saved in this browser only, not in the app's account storage. Your messages pass through Cloudflare and Groq to get replies. The account storage keeps your username and a scrambled form of your password. Don't share secrets here.</p>
+    <p>Made by obebevictor88. Smart is GPT-OSS 120B and Fast is GPT-OSS 20B (open models from OpenAI). Vision, used for photos, is Qwen3.8 27B. All run through Groq.</p>
+    <p>Chats are saved in this browser only, not in the app's account storage. Photos are sent to get a reply and are not saved. Your messages pass through Cloudflare and Groq to get replies. The account storage keeps your username and a scrambled form of your password. Don't share secrets here.</p>
   </details>
   <button onclick="logout()">Log out</button>
 </nav>
@@ -129,12 +137,54 @@ function el(tag, cls, text) {
   node.textContent = text;
   return node;
 }
+let photo = "";
+try { $("model").value = localStorage.getItem("model") || "smart"; } catch (e) {}
+
+function clearPhoto() {
+  photo = "";
+  $("photo").value = "";
+  $("picked").hidden = true;
+}
+
+// Shrink the photo before sending it
+async function pickPhoto(file) {
+  if (!file) return;
+  try {
+    const img = new Image();
+    img.src = URL.createObjectURL(file);
+    await img.decode();
+    const scale = Math.min(1, 1024 / Math.max(img.width, img.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = img.width * scale;
+    canvas.height = img.height * scale;
+    canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+    URL.revokeObjectURL(img.src);
+    photo = canvas.toDataURL("image/jpeg", 0.8);
+    $("picked").hidden = false;
+  } catch (e) {
+    alert("That photo could not be opened.");
+  }
+}
+
+function bubble(m) {
+  const node = el("div", "message " + (m.role === "user" ? "user" : "ai"), m.content);
+  if (m.role !== "user") {
+    const copy = el("button", "note", "Copy");
+    copy.style.display = "block";
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(m.content); copy.textContent = "Copied"; } catch (e) {}
+    };
+    node.append(copy);
+  }
+  return node;
+}
+
 const store = () => save("chats:" + username, JSON.stringify(chats.slice(0, 30)));
 
 function draw() {
   $("chat").textContent = "";
   if (!current) $("chat").append(el("div", "hello", "✦ How can I help, " + username + "?"));
-  else current.messages.forEach(m => $("chat").append(el("div", "message " + (m.role === "user" ? "user" : "ai"), m.content)));
+  else current.messages.forEach(m => $("chat").append(bubble(m)));
   $("chat").scrollTop = $("chat").scrollHeight;
   $("list").textContent = "";
   chats.forEach(c => {
@@ -195,24 +245,27 @@ async function logout() {
 }
 
 async function sendMessage() {
-  const question = $("question").value.trim();
+  const typed = $("question").value.trim();
+  const question = typed || (photo ? "Describe this photo." : "");
+  const shown = (photo ? "📷 " : "") + question;
   if (!question || busy) return;
   busy = true;
   const history = current ? current.messages.slice(-10) : [];
   if (!current) $("chat").textContent = "";
-  $("chat").append(el("div", "message user", question));
+  $("chat").append(el("div", "message user", shown));
   const reply = el("div", "message ai", "Thinking...");
   $("chat").append(reply);
   $("chat").scrollTop = $("chat").scrollHeight;
   $("question").value = "";
   try {
-    const { status, data } = await api("chat", { message: question, history });
+    const { status, data } = await api("chat", { message: question, history, model: $("model").value, image: photo });
     if (status === 401) showLogin(data.error);
     if (data.reply) {
-      if (!current) { current = { title: question.slice(0, 40), messages: [] }; chats.unshift(current); }
-      current.messages.push({ role: "user", content: question }, { role: "assistant", content: data.reply });
+      if (!current) { current = { title: shown.slice(0, 40), messages: [] }; chats.unshift(current); }
+      current.messages.push({ role: "user", content: shown }, { role: "assistant", content: data.reply });
       current.messages = current.messages.slice(-100);
       store();
+      clearPhoto();
       draw();
     } else {
       reply.textContent = data.error || "Error " + status;
