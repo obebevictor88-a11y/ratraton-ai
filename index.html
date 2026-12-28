@@ -26,7 +26,9 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
 .hello { text-align:center; margin-top:22vh; font:30px Georgia,serif; }
 .message { white-space:pre-wrap; overflow-wrap:anywhere; margin:18px 0; }
 .user { background:var(--mine); border-radius:18px; padding:10px 15px; width:fit-content; max-width:85%; margin-left:auto; }
-.composer { display:flex; gap:8px; align-items:flex-end; width:calc(100% - 24px); max-width:736px; margin:0 auto; padding:8px; background:var(--card); border:1px solid var(--line); border-radius:22px; }
+.composer button { padding:8px 10px; }
+.composer textarea { min-width:0; }
+.composer { display:flex; gap:4px; align-items:flex-end; width:calc(100% - 24px); max-width:736px; margin:0 auto; padding:8px; background:var(--card); border:1px solid var(--line); border-radius:22px; }
 .composer textarea { flex:1; resize:none; border:0; outline:0; background:transparent; padding:8px; }
 .foot { text-align:center; margin:6px 0 calc(8px + env(safe-area-inset-bottom)); }
 #side { position:fixed; inset:0 auto 0 0; width:82%; max-width:300px; background:var(--side); padding:calc(14px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:8px; z-index:2; box-shadow:0 0 0 100vmax #0007; }
@@ -66,6 +68,7 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
     <button aria-label="Attach a file" onclick="$('photo').click()">📎</button>
     <input id="photo" type="file" accept="image/*,video/*,.pdf,.txt,.md,.csv,.json,.js,.html,.css,.py" hidden onchange="pickFile(this.files[0])">
     <button id="web" aria-label="Web search" aria-pressed="false" onclick="toggleWeb()">🌐</button>
+    <button id="agent" aria-label="Agent mode" aria-pressed="false" onclick="toggleAgent()">🧠</button>
     <textarea id="question" rows="1" placeholder="Ask RATRATON anything..."></textarea>
     <button class="main" aria-label="Send" onclick="sendMessage()">↑</button>
   </div>
@@ -295,6 +298,44 @@ async function loadMemory(remove, text) {
   }
 }
 
+let agent = false;
+function toggleAgent() {
+  agent = !agent;
+  $("agent").className = agent ? "main" : "";
+  $("agent").setAttribute("aria-pressed", agent);
+}
+
+// Plan, do, then check. Waits and retries if the free limit is reached.
+async function step(body) {
+  let result = await api("chat", body);
+  if (result.status !== 200 && /rate limit|too many/i.test(result.data.error || "")) {
+    await new Promise(done => setTimeout(done, 45000));
+    result = await api("chat", body);
+  }
+  return result;
+}
+
+async function runAgent(task, history, note) {
+  const base = { agent: true, history, doc };
+  note.textContent = "🧠 1 of 3: Planning...";
+  const plan = await step({ ...base, model: "fast", message: "Write a short plan of at most 4 numbered steps for this task. Do not do the task yet.\n\nTask: " + task });
+  if (!plan.data.reply) return plan;
+  note.textContent = "🧠 2 of 3: Working...\n\n" + plan.data.reply;
+  const draft = await step({ ...base, model: $("model").value, web, query: task, message: "Task: " + task + "\n\nFollow this plan and give the complete result:\n" + plan.data.reply });
+  if (!draft.data.reply) return draft;
+  note.textContent = "🧠 3 of 3: Checking...";
+  const parts = draft.data.reply.split("\n\nSources:\n");
+  if (parts[0].length > 9000) return draft;
+  try {
+    const final = await step({ agent: true, model: "smart", message: "Check this draft for mistakes and missing parts. Reply with only the corrected final answer, keeping any code complete. Do not mention the check.\n\nTask: " + task + "\n\nDraft:\n" + parts[0] });
+    if (!final.data.reply) return draft;
+    if (parts[1]) final.data.reply += "\n\nSources:\n" + parts[1];
+    return final;
+  } catch (e) {
+    return draft;
+  }
+}
+
 function bubble(m) {
   const node = el("div", "message " + (m.role === "user" ? "user" : "ai"), m.content);
   if (m.role !== "user") {
@@ -404,7 +445,9 @@ async function sendMessage() {
   $("chat").scrollTop = $("chat").scrollHeight;
   $("question").value = "";
   try {
-    const { status, data } = await api("chat", { message: prompt, history, model: $("model").value, image: photo, web, doc });
+    const { status, data } = agent && !photo && !/^\s*(please\s+)?remember\b/i.test(prompt)
+      ? await runAgent(prompt, history, reply)
+      : await api("chat", { message: prompt, history, model: $("model").value, image: photo, web, doc });
     if (status === 401) showLogin(data.error);
     if (data.reply) {
       if (!current) { current = { title: shown.slice(0, 40), messages: [] }; chats.unshift(current); }
