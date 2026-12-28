@@ -51,6 +51,7 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
   <header>
     <button aria-label="Chat history" onclick="$('side').hidden=false">☰</button>
     <select id="model" aria-label="Model" onchange="save('model', this.value)">
+      <option value="pro">RATRATON Pro (thinks longer)</option>
       <option value="smart">RATRATON Smart</option>
       <option value="fast">RATRATON Fast</option>
       <option value="vision">RATRATON Vision</option>
@@ -58,10 +59,10 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
     <button aria-label="New chat" onclick="newChat()">＋</button>
   </header>
   <div id="chat"></div>
-  <div id="picked" class="note" style="text-align:center" hidden>📷 Photo attached <button onclick="clearPhoto()">Remove</button></div>
+  <div id="picked" class="note" style="text-align:center" hidden><span id="kind">📷 Photo attached</span> <button onclick="clearPhoto()">Remove</button></div>
   <div class="composer">
-    <button aria-label="Add photo" onclick="$('photo').click()">📷</button>
-    <input id="photo" type="file" accept="image/*" hidden onchange="pickPhoto(this.files[0])">
+    <button aria-label="Add photo or video" onclick="$('photo').click()">📷</button>
+    <input id="photo" type="file" accept="image/*,video/*" hidden onchange="pickFile(this.files[0])">
     <textarea id="question" rows="1" placeholder="Ask RATRATON anything..."></textarea>
     <button class="main" aria-label="Send" onclick="sendMessage()">↑</button>
   </div>
@@ -73,8 +74,8 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
   <button class="main" onclick="newChat()">New chat</button>
   <div id="list"></div>
   <details class="note"><summary>About and privacy</summary>
-    <p>Made by obebevictor88. Smart is GPT-OSS 120B and Fast is GPT-OSS 20B (open models from OpenAI). Vision, used for photos, is Qwen3.8 27B. All run through Groq.</p>
-    <p>Chats are saved in this browser only, not in the app's account storage. Photos are sent to get a reply and are not saved. Your messages pass through Cloudflare and Groq to get replies. The account storage keeps your username and a scrambled form of your password. Don't share secrets here.</p>
+    <p>Made by obebevictor88. Pro and Smart are GPT-OSS 120B (Pro thinks longer), and Fast is GPT-OSS 20B (open models from OpenAI). Vision, used for photos, is Qwen3.8 27B. All run through Groq.</p>
+    <p>Chats are saved in this browser only, not in the app's account storage. Photos, and snapshots from videos, are sent to get a reply and are not saved. Your messages pass through Cloudflare and Groq to get replies. The account storage keeps your username and a scrambled form of your password. Don't share secrets here.</p>
   </details>
   <button onclick="logout()">Log out</button>
 </nav>
@@ -137,13 +138,58 @@ function el(tag, cls, text) {
   node.textContent = text;
   return node;
 }
-let photo = "";
+let photo = "", isVideo = false;
 try { $("model").value = localStorage.getItem("model") || "smart"; } catch (e) {}
 
 function clearPhoto() {
   photo = "";
+  isVideo = false;
+  $("kind").textContent = "📷 Photo attached";
   $("photo").value = "";
   $("picked").hidden = true;
+}
+
+// A video becomes six snapshots in one picture
+const once = (node, name) => new Promise((ok, fail) => {
+  const timer = setTimeout(fail, 8000);
+  node.addEventListener(name, () => { clearTimeout(timer); ok(); }, { once: true });
+});
+
+async function pickFile(file) {
+  if (!file) return;
+  clearPhoto();
+  if (!file.type.startsWith("video/")) return pickPhoto(file);
+  $("kind").textContent = "Reading video...";
+  $("picked").hidden = false;
+  const video = document.createElement("video");
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = "auto";
+  const url = URL.createObjectURL(file);
+  try {
+    const ready = once(video, "loadeddata");
+    video.src = url;
+    video.play().then(() => video.pause()).catch(() => {});
+    await ready;
+    const scale = Math.min(1, 384 / Math.max(video.videoWidth, video.videoHeight));
+    const w = Math.round(video.videoWidth * scale), h = Math.round(video.videoHeight * scale);
+    const canvas = document.createElement("canvas");
+    canvas.width = w * 3;
+    canvas.height = h * 2;
+    for (let i = 0; i < 6; i++) {
+      const seeked = once(video, "seeked");
+      video.currentTime = video.duration * (i + 0.5) / 6;
+      await seeked;
+      canvas.getContext("2d").drawImage(video, (i % 3) * w, Math.floor(i / 3) * h, w, h);
+    }
+    photo = canvas.toDataURL("image/jpeg", 0.8);
+    isVideo = true;
+    $("kind").textContent = "🎬 Video attached";
+  } catch (e) {
+    clearPhoto();
+    alert("That video could not be read. Try a shorter one.");
+  }
+  URL.revokeObjectURL(url);
 }
 
 // Shrink the photo before sending it
@@ -166,6 +212,20 @@ async function pickPhoto(file) {
   }
 }
 
+// Runs AI-made pages in a locked box that can't read your login
+function preview(code) {
+  const box = el("div", "", "");
+  box.style.cssText = "position:fixed;inset:0;z-index:5;background:var(--bg);display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)";
+  const close = el("button", "", "✕ Close preview");
+  close.onclick = () => box.remove();
+  const frame = document.createElement("iframe");
+  frame.setAttribute("sandbox", "allow-scripts");
+  frame.style.cssText = "flex:1;border:0;background:#fff";
+  frame.srcdoc = code;
+  box.append(close, frame);
+  document.body.append(box);
+}
+
 function bubble(m) {
   const node = el("div", "message " + (m.role === "user" ? "user" : "ai"), m.content);
   if (m.role !== "user") {
@@ -175,6 +235,12 @@ function bubble(m) {
       try { await navigator.clipboard.writeText(m.content); copy.textContent = "Copied"; } catch (e) {}
     };
     node.append(copy);
+    const page = m.content.match(/```html\s*\n([\s\S]*?)```/i);
+    if (page) {
+      const view = el("button", "main", "▶ Preview");
+      view.onclick = () => preview(page[1]);
+      node.append(view);
+    }
   }
   return node;
 }
@@ -246,8 +312,9 @@ async function logout() {
 
 async function sendMessage() {
   const typed = $("question").value.trim();
-  const question = typed || (photo ? "Describe this photo." : "");
-  const shown = (photo ? "📷 " : "") + question;
+  const question = typed || (photo ? (isVideo ? "Describe this video." : "Describe this photo.") : "");
+  const shown = (photo ? (isVideo ? "🎬 " : "📷 ") : "") + question;
+  const prompt = isVideo ? "This picture shows six frames from one video, in order left to right, top to bottom. There is no sound. Answer about the video: " + question : question;
   if (!question || busy) return;
   busy = true;
   const history = current ? current.messages.slice(-10) : [];
@@ -258,7 +325,7 @@ async function sendMessage() {
   $("chat").scrollTop = $("chat").scrollHeight;
   $("question").value = "";
   try {
-    const { status, data } = await api("chat", { message: question, history, model: $("model").value, image: photo });
+    const { status, data } = await api("chat", { message: prompt, history, model: $("model").value, image: photo });
     if (status === 401) showLogin(data.error);
     if (data.reply) {
       if (!current) { current = { title: shown.slice(0, 40), messages: [] }; chats.unshift(current); }
