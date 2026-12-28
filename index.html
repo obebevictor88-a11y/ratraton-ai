@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RATRATON AI</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #080b14;
+  color: white;
+  font-family: Arial, sans-serif;
+}
+
+header {
+  padding: 22px;
+  border-bottom: 1px solid #252a3a;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.logo {
+  font-size: 23px;
+  font-weight: bold;
+  color: #a78bfa;
+}
+
+.badge {
+  font-size: 11px;
+  color: #a78bfa;
+  border: 1px solid #5942a5;
+  padding: 6px 10px;
+  border-radius: 20px;
+}
+
+main {
+  max-width: 750px;
+  margin: auto;
+  padding: 25px 18px;
+}
+
+.welcome {
+  text-align: center;
+  margin: 80px 0 45px;
+}
+
+.welcome h1 {
+  font-size: 34px;
+}
+
+.welcome span {
+  color: #a78bfa;
+}
+
+.welcome p {
+  color: #9299ad;
+}
+
+#chat {
+  padding-bottom: 130px;
+}
+
+.message {
+  padding: 15px;
+  margin: 15px 0;
+  border-radius: 15px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.user {
+  background: #29234c;
+  margin-left: 35px;
+}
+
+.ai {
+  background: #171c2b;
+  margin-right: 35px;
+}
+
+.input-area {
+  position: fixed;
+  bottom: 15px;
+  left: 0;
+  right: 0;
+  padding: 12px;
+  background: #080b14;
+}
+
+.input-box {
+  max-width: 750px;
+  margin: auto;
+  display: flex;
+  gap: 8px;
+  background: #171c2b;
+  padding: 10px;
+  border: 1px solid #343a50;
+  border-radius: 17px;
+}
+
+input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: white;
+  font-size: 16px;
+  padding: 10px;
+}
+
+button {
+  border: none;
+  cursor: pointer;
+  border-radius: 12px;
+  padding: 12px 17px;
+  background: #7955e8;
+  color: white;
+  font-size: 16px;
+}
+
+button:hover {
+  background: #9678ff;
+}
+
+.newchat {
+  background: #24283a;
+  font-size: 13px;
+}
+
+footer {
+  text-align: center;
+  color: #70778b;
+  font-size: 11px;
+  padding: 12px;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+  <div class="logo">✦ RATRATON AI</div>
+  <div class="badge">AI ASSISTANT</div>
+</header>
+
+<main>
+
+<section class="welcome" id="welcome">
+  <h1>Hello, I'm <span>RATRATON</span></h1>
+  <p>Your intelligent AI assistant. What would you like to explore today?</p>
+</section>
+
+<div id="chat"></div>
+
+</main>
+
+<div class="input-area">
+  <div class="input-box">
+    <input id="question" placeholder="Ask RATRATON anything..."
+    onkeydown="if(event.key==='Enter')sendMessage()">
+    <button onclick="sendMessage()">➤</button>
+  </div>
+  <footer>RATRATON AI • Beyond Intelligence. Beyond Limits.</footer>
+</div>
+
+<script>
+function sendMessage() {
+  const input = document.getElementById("question");
+  const chat = document.getElementById("chat");
+  const welcome = document.getElementById("welcome");
+
+  const question = input.value.trim();
+
+  if (!question) return;
+
+  welcome.style.display = "none";
+
+  const user = document.createElement("div");
+  user.className = "message user";
+  user.textContent = question;
+  chat.appendChild(user);
+
+  input.value = "";
+
+  const reply = document.createElement("div");
+  reply.className = "message ai";
+  reply.textContent =
+    "Welcome to RATRATON AI! Your question has been received. My advanced AI model has not been connected yet. That is our next development step.";
+  chat.appendChild(reply);
+
+  window.scrollTo(0, document.body.scrollHeight);
+}
+</script>
+
+</body>
+</html>
