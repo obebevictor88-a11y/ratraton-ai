@@ -69,7 +69,8 @@ export default {
       if (!result.ok) return json({ error: data.error?.message || "AI request failed" }, 502);
       return json({ reply: data.choices[0].message.content });
     } catch (error) {
-      return json({ error: error.message }, 500);
+      console.error(error);
+      return json({ error: "Something went wrong. Please try again." }, 500);
     }
   }
 };
