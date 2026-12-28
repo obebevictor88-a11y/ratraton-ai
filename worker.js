@@ -63,7 +63,8 @@ export default {
 
       if (!(await env.CHAT_LIMIT.limit({ key: ip })).success) return tooFast();
 
-      const message = String(body.message || "").slice(0, 4000);
+      const message = String(body.message || "").slice(0, body.agent === true ? 14000 : 4000);
+      const query = String(body.query || message).slice(0, 400);
       const fact = message.match(/^\s*(?:please\s+)?remember(?:\s+that\s+|\s*:\s*)([\s\S]+)/i);
       if (fact) {
         if (memories.length >= 30) return json({ reply: "My memory is full. Delete something in the menu first." });
@@ -91,7 +92,7 @@ export default {
         const search = await fetch("https://api.tavily.com/search", {
           method: "POST",
           headers: { "Authorization": "Bearer " + env.TAVILY_API_KEY, "Content-Type": "application/json" },
-          body: JSON.stringify({ query: message.slice(0, 400), search_depth: "basic", max_results: 4, ...(/\b(news|today|latest|headlines)\b/i.test(message) ? { topic: "news", time_range: "week" } : {}) })
+          body: JSON.stringify({ query, search_depth: "basic", max_results: 4, ...(/\b(news|today|latest|headlines)\b/i.test(query) ? { topic: "news", time_range: "week" } : {}) })
         });
         if (!search.ok) return json({ error: "Web search failed (" + search.status + "). Check the key or your monthly limit." }, 502);
         const results = (await search.json()).results || [];
