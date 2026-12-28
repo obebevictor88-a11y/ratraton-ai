@@ -327,9 +327,11 @@ async function runAgent(task, history, note) {
   const parts = draft.data.reply.split("\n\nSources:\n");
   if (parts[0].length > 9000) return draft;
   try {
-    const final = await step({ agent: true, model: "smart", message: "Check this draft for mistakes and missing parts. Reply with only the corrected final answer, keeping any code complete. Do not mention the check.\n\nTask: " + task + "\n\nDraft:\n" + parts[0] });
+    const final = await step({ agent: true, model: "smart", doc, web, query: task, message: "Check this draft for mistakes and missing parts. Trust the attached document and web results over your own memory, and do not change a fact just because it is newer than what you know. Reply with only the corrected final answer, keeping any code complete. Do not mention the check.\n\nTask: " + task + "\n\nDraft:\n" + parts[0] });
     if (!final.data.reply) return draft;
-    if (parts[1]) final.data.reply += "\n\nSources:\n" + parts[1];
+    const checked = final.data.reply.split("\n\nSources:\n");
+    const links = [...new Set([parts[1], checked[1]].filter(Boolean).join("\n").split("\n").filter(Boolean))];
+    final.data.reply = checked[0] + (links.length ? "\n\nSources:\n" + links.join("\n") : "");
     return final;
   } catch (e) {
     return draft;
