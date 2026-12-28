@@ -1,8 +1,6 @@
 const SYSTEM = "You are RATRATON AI, a helpful and intelligent assistant. Reply in plain text without Markdown formatting, except that code goes inside triple backtick blocks. When asked to build a web page, app or game, give one complete self-contained file in an html block. You were made by obebevictor88 and run on open models through Groq.";
 const MODELS = { pro: "openai/gpt-oss-120b", smart: "openai/gpt-oss-120b", fast: "openai/gpt-oss-20b", vision: "qwen/qwen3.8-27b" };
 const MONTH = 60 * 60 * 24 * 30;
-const CLAUDE_MODEL = "anthropic/claude-sonnet-5.6";
-const PRO_DAILY_LIMIT = 10; // paid Claude messages per user per day
 const DAILY_LIMIT = 100; // AI requests per user per day (one agent task uses 3)
 
 const json = (data, status = 200) => Response.json(data, { status });
@@ -112,34 +110,12 @@ export default {
       const system = SYSTEM + (memories.length ? " Things the user asked you to remember (use only when relevant): " + JSON.stringify(memories) : "") + found + docNote;
       const tidy = text => text.replace(/<think>[\s\S]*?<\/think>/g, "").split("```").map((part, i) => i % 2 ? part : part.replace(/\*\*|^#+ /gm, "")).join("```").trim() + (sources.length ? "\n\nSources:\n" + sources.join("\n") : "");
 
-      // Pro uses Claude (paid). Photos and the other choices stay on Groq.
-      if (body.model === "pro" && !image) {
-        if (!env.OPENROUTER_API_KEY) return json({ error: "Pro needs the OPENROUTER_API_KEY secret." }, 500);
-        const proKey = "pro:" + owner + ":" + new Date().toISOString().slice(0, 10);
-        const proUsed = Number(await env.USERS.get(proKey)) || 0;
-        if (proUsed >= PRO_DAILY_LIMIT) return json({ error: "Daily Pro limit reached. Switch to Smart or try again tomorrow." }, 429);
-        await env.USERS.put(proKey, String(proUsed + 1), { expirationTtl: 60 * 60 * 48 });
-        const answer = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-          method: "POST",
-          headers: { "Authorization": "Bearer " + env.OPENROUTER_API_KEY, "Content-Type": "application/json" },
-          body: JSON.stringify({
-            model: CLAUDE_MODEL,
-            max_tokens: 8000,
-            messages: [{ role: "system", content: system.replace(" and run on open models through Groq", "") + " The current model is " + CLAUDE_MODEL + "." }, ...history, { role: "user", content: message }]
-          })
-        });
-        const claude = await answer.json();
-        if (!answer.ok) return json({ error: claude.error?.message || "Claude request failed" }, 502);
-        const text = claude.choices?.[0]?.message?.content || "";
-        if (!text) return json({ error: "Claude returned no answer. Try rewording." }, 502);
-        return json({ reply: tidy(text) });
-      }
-
       const result = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
         headers: { "Authorization": "Bearer " + env.GROQ_API_KEY, "Content-Type": "application/json" },
         body: JSON.stringify({
           model,
+          ...(body.model === "pro" && !image ? { reasoning_effort: "high" } : {}),
           messages: [{ role: "system", content: system + " The current model is " + model + "." }, ...history, { role: "user", content }]
         })
       });
