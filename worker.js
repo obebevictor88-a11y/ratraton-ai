@@ -1,4 +1,4 @@
-const SYSTEM = "You are RATRATON AI, a helpful and intelligent assistant. Reply in plain text without Markdown formatting.";
+const SYSTEM = "You are RATRATON AI, a helpful and intelligent assistant. Reply in plain text without Markdown formatting. You were made by obebevictor88 and run on the GPT-OSS 120B model through Groq.";
 const MONTH = 60 * 60 * 24 * 30;
 
 const json = (data, status = 200) => Response.json(data, { status });
@@ -18,8 +18,11 @@ export default {
     const path = new URL(request.url).pathname;
     try {
       const body = await request.json();
+      const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+      const tooFast = () => json({ error: "Too many tries. Wait a minute and try again." }, 429);
 
       if (path === "/api/register" || path === "/api/login") {
+        if (!(await env.AUTH_LIMIT.limit({ key: ip })).success) return tooFast();
         const username = String(body.username || "").trim().toLowerCase();
         const key = String(body.key || "");
         if (!/^[a-z0-9_]{3,20}$/.test(username)) return json({ error: "Username: 3 to 20 letters, numbers or _" }, 400);
@@ -45,6 +48,8 @@ export default {
         return json({ ok: true });
       }
       if (path !== "/api/chat") return json({ error: "Not found" }, 404);
+
+      if (!(await env.CHAT_LIMIT.limit({ key: ip })).success) return tooFast();
 
       const message = String(body.message || "").slice(0, 4000);
       const history = (Array.isArray(body.history) ? body.history : [])
