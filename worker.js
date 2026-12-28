@@ -1,6 +1,7 @@
 const SYSTEM = "You are RATRATON AI, a helpful and intelligent assistant. Reply in plain text without Markdown formatting, except that code goes inside triple backtick blocks. When asked to build a web page, app or game, give one complete self-contained file in an html block. You were made by obebevictor88 and run on open models through Groq.";
 const MODELS = { pro: "openai/gpt-oss-120b", smart: "openai/gpt-oss-120b", fast: "openai/gpt-oss-20b", vision: "qwen/qwen3.8-27b" };
 const MONTH = 60 * 60 * 24 * 30;
+const DAILY_LIMIT = 100; // AI requests per user per day (one agent task uses 3)
 
 const json = (data, status = 200) => Response.json(data, { status });
 const hex = bytes => [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, "0")).join("");
@@ -73,6 +74,12 @@ export default {
         await env.USERS.put(memoryKey, JSON.stringify(memories));
         return json({ reply: "Saved to memory: " + item });
       }
+
+      // Count each user's AI requests; the date in the key resets it at midnight UTC
+      const usageKey = "usage:" + owner + ":" + new Date().toISOString().slice(0, 10);
+      const used = Number(await env.USERS.get(usageKey)) || 0;
+      if (used >= DAILY_LIMIT) return json({ error: "Daily limit reached. Try again tomorrow." }, 429);
+      await env.USERS.put(usageKey, String(used + 1), { expirationTtl: 60 * 60 * 48 });
 
       const history = (Array.isArray(body.history) ? body.history : [])
         .filter(m => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
