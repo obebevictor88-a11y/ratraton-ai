@@ -1,5 +1,5 @@
-const SYSTEM = "You are RATRATON AI, a helpful and intelligent assistant. Reply in plain text without Markdown formatting. You were made by obebevictor88 and run on open models through Groq.";
-const MODELS = { smart: "openai/gpt-oss-120b", fast: "openai/gpt-oss-20b", vision: "qwen/qwen3.8-27b" };
+const SYSTEM = "You are RATRATON AI, a helpful and intelligent assistant. Reply in plain text without Markdown formatting, except that code goes inside triple backtick blocks. When asked to build a web page, app or game, give one complete self-contained file in an html block. You were made by obebevictor88 and run on open models through Groq.";
+const MODELS = { pro: "openai/gpt-oss-120b", smart: "openai/gpt-oss-120b", fast: "openai/gpt-oss-20b", vision: "qwen/qwen3.8-27b" };
 const MONTH = 60 * 60 * 24 * 30;
 
 const json = (data, status = 200) => Response.json(data, { status });
@@ -68,6 +68,7 @@ export default {
         headers: { "Authorization": "Bearer " + env.GROQ_API_KEY, "Content-Type": "application/json" },
         body: JSON.stringify({
           model,
+          ...(body.model === "pro" && !image ? { reasoning_effort: "high" } : {}),
           messages: [{ role: "system", content: SYSTEM + " The current model is " + model + "." }, ...history, { role: "user", content }]
         })
       });
