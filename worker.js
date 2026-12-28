@@ -1,4 +1,5 @@
-const SYSTEM = "You are RATRATON AI, a helpful and intelligent assistant. Reply in plain text without Markdown formatting. You were made by obebevictor88 and run on the GPT-OSS 120B model through Groq.";
+const SYSTEM = "You are RATRATON AI, a helpful and intelligent assistant. Reply in plain text without Markdown formatting. You were made by obebevictor88 and run on open models through Groq.";
+const MODELS = { smart: "openai/gpt-oss-120b", fast: "openai/gpt-oss-20b", vision: "qwen/qwen3.8-27b" };
 const MONTH = 60 * 60 * 24 * 30;
 
 const json = (data, status = 200) => Response.json(data, { status });
@@ -57,20 +58,24 @@ export default {
         .slice(-10)
         .map(m => ({ role: m.role, content: m.content.slice(0, 4000) }));
 
+      const image = typeof body.image === "string" && body.image.startsWith("data:image/jpeg;base64,") && body.image.length < 2000000 ? body.image : "";
+      const model = image ? MODELS.vision : (Object.hasOwn(MODELS, body.model) ? MODELS[body.model] : MODELS.smart);
+      const content = image
+        ? [{ type: "text", text: message }, { type: "image_url", image_url: { url: image } }]
+        : message;
       const result = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
         headers: { "Authorization": "Bearer " + env.GROQ_API_KEY, "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: "openai/gpt-oss-120b",
-          messages: [{ role: "system", content: SYSTEM }, ...history, { role: "user", content: message }]
+          model,
+          messages: [{ role: "system", content: SYSTEM + " The current model is " + model + "." }, ...history, { role: "user", content }]
         })
       });
       const data = await result.json();
       if (!result.ok) return json({ error: data.error?.message || "AI request failed" }, 502);
-      return json({ reply: data.choices[0].message.content });
+      return json({ reply: data.choices[0].message.content.replace(/<think>[\s\S]*?<\/think>/g, "").trim() });
     } catch (error) {
-      console.error(error);
-      return json({ error: "Something went wrong. Please try again." }, 500);
+      return json({ error: error.message }, 500);
     }
   }
 };
