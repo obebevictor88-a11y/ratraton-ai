@@ -1,35 +1,70 @@
+const SYSTEM = "You are RATRATON AI, a helpful and intelligent assistant. Reply in plain text without Markdown formatting.";
+const MONTH = 60 * 60 * 24 * 30;
+
+const json = (data, status = 200) => Response.json(data, { status });
+const hex = bytes => [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, "0")).join("");
+const sha = async text => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+const random = () => hex(crypto.getRandomValues(new Uint8Array(32)));
+
+async function newSession(env, username) {
+  const token = random();
+  await env.USERS.put("session:" + await sha(token), username, { expirationTtl: MONTH });
+  return json({ token, username });
+}
+
 export default {
   async fetch(request, env) {
-    const headers = {
-      "Access-Control-Allow-Origin": "https://obebevictor88-a11y.github.io",
-      "Access-Control-Allow-Methods": "POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type"
-    };
-    if (request.method === "OPTIONS") return new Response(null, { headers });
     if (request.method !== "POST") return env.ASSETS.fetch(request);
-
+    const path = new URL(request.url).pathname;
     try {
-      const { message, history = [] } = await request.json();
+      const body = await request.json();
+
+      if (path === "/api/register" || path === "/api/login") {
+        const username = String(body.username || "").trim().toLowerCase();
+        const key = String(body.key || "");
+        if (!/^[a-z0-9_]{3,20}$/.test(username)) return json({ error: "Username: 3 to 20 letters, numbers or _" }, 400);
+        if (!/^[a-f0-9]{64}$/.test(key)) return json({ error: "Please reload the page and try again." }, 400);
+        const user = await env.USERS.get("user:" + username, "json");
+
+        if (path === "/api/register") {
+          if (user) return json({ error: "That username is taken." }, 409);
+          const salt = random();
+          await env.USERS.put("user:" + username, JSON.stringify({ salt, hash: await sha(salt + key) }));
+          return newSession(env, username);
+        }
+        if (!user || user.hash !== await sha(user.salt + key)) return json({ error: "Wrong username or password." }, 401);
+        return newSession(env, username);
+      }
+
+      const token = (request.headers.get("Authorization") || "").replace("Bearer ", "");
+      const session = "session:" + await sha(token);
+      if (!token || !await env.USERS.get(session)) return json({ error: "Please log in again." }, 401);
+
+      if (path === "/api/logout") {
+        await env.USERS.delete(session);
+        return json({ ok: true });
+      }
+      if (path !== "/api/chat") return json({ error: "Not found" }, 404);
+
+      const message = String(body.message || "").slice(0, 4000);
+      const history = (Array.isArray(body.history) ? body.history : [])
+        .filter(m => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
+        .slice(-10)
+        .map(m => ({ role: m.role, content: m.content.slice(0, 4000) }));
+
       const result = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
-        headers: {
-          "Authorization": "Bearer " + env.GROQ_API_KEY,
-          "Content-Type": "application/json"
-        },
+        headers: { "Authorization": "Bearer " + env.GROQ_API_KEY, "Content-Type": "application/json" },
         body: JSON.stringify({
           model: "openai/gpt-oss-120b",
-          messages: [
-                        { role: "system", content: "You are RATRATON AI, a helpful and intelligent assistant. Reply in plain text without Markdown formatting." },
-            ...history.slice(-10),
-            { role: "user", content: message }
-          ]
+          messages: [{ role: "system", content: SYSTEM }, ...history, { role: "user", content: message }]
         })
       });
       const data = await result.json();
-      if (!result.ok) throw new Error(data.error?.message || "AI request failed");
-      return Response.json({ reply: data.choices[0].message.content }, { headers });
+      if (!result.ok) return json({ error: data.error?.message || "AI request failed" }, 502);
+      return json({ reply: data.choices[0].message.content });
     } catch (error) {
-      return Response.json({ error: error.message }, { status: 500, headers });
+      return json({ error: error.message }, 500);
     }
   }
 };
