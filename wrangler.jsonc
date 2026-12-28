@@ -2,5 +2,6 @@
   "name": "ratraton-ai",
   "main": "worker.js",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "./", "binding": "ASSETS", "run_worker_first": true }
+  "assets": { "directory": "./", "binding": "ASSETS", "run_worker_first": true },
+  "kv_namespaces": [{ "binding": "USERS", "id": "7b8003433ed947438035ea83a39b5ba0" }]
 }
