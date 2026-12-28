@@ -19,8 +19,7 @@ export default {
         body: JSON.stringify({
           model: "openai/gpt-oss-120b",
           messages: [
-            { role: "system", content: "You are RATRATON AI, a helpful and intelligent assistant." },
-            ...history.slice(-10),
+            { role: "system", content: "You are RATRATON AI,a helpful and intelligent assistant. Reply in plain text without Markdown formatting." },
             { role: "user", content: message }
           ]
         })
