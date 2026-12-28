@@ -43,6 +43,7 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
   <h2>✦ RATRATON AI</h2>
   <input id="username" placeholder="Username" autocapitalize="none" autocomplete="username">
   <input id="password" type="password" placeholder="Password (8 or more characters)" autocomplete="current-password">
+  <input id="invite" placeholder="Invite code (only to register)" autocapitalize="none" autocomplete="off">
   <p id="authError" class="note"></p>
   <button class="main" onclick="enter('login')">Log in</button>
   <button onclick="enter('register')">Register</button>
@@ -124,7 +125,7 @@ async function enter(action) {
   }
   $("authError").textContent = "Please wait...";
   try {
-    const { data } = await api(action, { username: name, key: await scramble(name, password) });
+    const { data } = await api(action, { username: name, key: await scramble(name, password), invite: $("invite").value });
     if (!data.token) { $("authError").textContent = data.error; return; }
     token = data.token;
     username = data.username;
