@@ -9,7 +9,7 @@ export default {
     if (request.method !== "POST") return env.ASSETS.fetch(request);
 
     try {
-      const { message } = await request.json();
+      const { message, history = [] } = await request.json();
       const result = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
         headers: {
@@ -20,6 +20,7 @@ export default {
           model: "openai/gpt-oss-120b",
           messages: [
             { role: "system", content: "You are RATRATON AI, a helpful and intelligent assistant." },
+            ...history.slice(-10),
             { role: "user", content: message }
           ]
         })
