@@ -42,17 +42,36 @@ export default {
 
       const token = (request.headers.get("Authorization") || "").replace("Bearer ", "");
       const session = "session:" + await sha(token);
-      if (!token || !await env.USERS.get(session)) return json({ error: "Please log in again." }, 401);
+      const owner = token && await env.USERS.get(session);
+      if (!owner) return json({ error: "Please log in again." }, 401);
 
       if (path === "/api/logout") {
         await env.USERS.delete(session);
         return json({ ok: true });
+      }
+      const memoryKey = "memory:" + owner;
+      const memories = await env.USERS.get(memoryKey, "json") || [];
+      if (path === "/api/memory") {
+        if (Number.isInteger(body.remove) && memories[body.remove] === body.text) {
+          memories.splice(body.remove, 1);
+          await env.USERS.put(memoryKey, JSON.stringify(memories));
+        }
+        return json({ memories });
       }
       if (path !== "/api/chat") return json({ error: "Not found" }, 404);
 
       if (!(await env.CHAT_LIMIT.limit({ key: ip })).success) return tooFast();
 
       const message = String(body.message || "").slice(0, 4000);
+      const fact = message.match(/^\s*(?:please\s+)?remember(?:\s+that\s+|\s*:\s*)([\s\S]+)/i);
+      if (fact) {
+        if (memories.length >= 30) return json({ reply: "My memory is full. Delete something in the menu first." });
+        const item = fact[1].trim().slice(0, 200);
+        memories.push(item);
+        await env.USERS.put(memoryKey, JSON.stringify(memories));
+        return json({ reply: "Saved to memory: " + item });
+      }
+
       const history = (Array.isArray(body.history) ? body.history : [])
         .filter(m => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
         .slice(-10)
@@ -85,7 +104,7 @@ export default {
         body: JSON.stringify({
           model,
           ...(body.model === "pro" && !image ? { reasoning_effort: "high" } : {}),
-          messages: [{ role: "system", content: SYSTEM + " The current model is " + model + "." + found + docNote }, ...history, { role: "user", content }]
+          messages: [{ role: "system", content: SYSTEM + " The current model is " + model + "." + (memories.length ? " Things the user asked you to remember (use only when relevant): " + JSON.stringify(memories) : "") + found + docNote }, ...history, { role: "user", content }]
         })
       });
       const data = await result.json();
