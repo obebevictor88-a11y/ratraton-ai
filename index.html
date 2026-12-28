@@ -63,6 +63,7 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
   <div class="composer">
     <button aria-label="Add photo or video" onclick="$('photo').click()">📷</button>
     <input id="photo" type="file" accept="image/*,video/*" hidden onchange="pickFile(this.files[0])">
+    <button id="web" aria-label="Web search" aria-pressed="false" onclick="toggleWeb()">🌐</button>
     <textarea id="question" rows="1" placeholder="Ask RATRATON anything..."></textarea>
     <button class="main" aria-label="Send" onclick="sendMessage()">↑</button>
   </div>
@@ -75,7 +76,7 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
   <div id="list"></div>
   <details class="note"><summary>About and privacy</summary>
     <p>Made by obebevictor88. Pro and Smart are GPT-OSS 120B (Pro thinks longer), and Fast is GPT-OSS 20B (open models from OpenAI). Vision, used for photos, is Qwen3.8 27B. All run through Groq.</p>
-    <p>Chats are saved in this browser only, not in the app's account storage. Photos, and snapshots from videos, are sent to get a reply and are not saved. Your messages pass through Cloudflare and Groq to get replies. The account storage keeps your username and a scrambled form of your password. Don't share secrets here.</p>
+    <p>Chats are saved in this browser only, not in the app's account storage. Photos, and snapshots from videos, are sent to get a reply and are not saved. When web search is on, your question is also sent to Tavily. Your messages pass through Cloudflare and Groq to get replies. The account storage keeps your username and a scrambled form of your password. Don't share secrets here.</p>
   </details>
   <button onclick="logout()">Log out</button>
 </nav>
@@ -138,7 +139,13 @@ function el(tag, cls, text) {
   node.textContent = text;
   return node;
 }
-let photo = "", isVideo = false;
+let photo = "", isVideo = false, web = false;
+
+function toggleWeb() {
+  web = !web;
+  $("web").className = web ? "main" : "";
+  $("web").setAttribute("aria-pressed", web);
+}
 try { $("model").value = localStorage.getItem("model") || "smart"; } catch (e) {}
 
 function clearPhoto() {
@@ -325,7 +332,7 @@ async function sendMessage() {
   $("chat").scrollTop = $("chat").scrollHeight;
   $("question").value = "";
   try {
-    const { status, data } = await api("chat", { message: prompt, history, model: $("model").value, image: photo });
+    const { status, data } = await api("chat", { message: prompt, history, model: $("model").value, image: photo, web });
     if (status === 401) showLogin(data.error);
     if (data.reply) {
       if (!current) { current = { title: shown.slice(0, 40), messages: [] }; chats.unshift(current); }
