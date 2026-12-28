@@ -61,8 +61,8 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
   <div id="chat"></div>
   <div id="picked" class="note" style="text-align:center" hidden><span id="kind">📷 Photo attached</span> <button onclick="clearPhoto()">Remove</button></div>
   <div class="composer">
-    <button aria-label="Add photo or video" onclick="$('photo').click()">📷</button>
-    <input id="photo" type="file" accept="image/*,video/*" hidden onchange="pickFile(this.files[0])">
+    <button aria-label="Attach a file" onclick="$('photo').click()">📎</button>
+    <input id="photo" type="file" accept="image/*,video/*,.pdf,.txt,.md,.csv,.json,.js,.html,.css,.py" hidden onchange="pickFile(this.files[0])">
     <button id="web" aria-label="Web search" aria-pressed="false" onclick="toggleWeb()">🌐</button>
     <textarea id="question" rows="1" placeholder="Ask RATRATON anything..."></textarea>
     <button class="main" aria-label="Send" onclick="sendMessage()">↑</button>
@@ -76,7 +76,7 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
   <div id="list"></div>
   <details class="note"><summary>About and privacy</summary>
     <p>Made by obebevictor88. Pro and Smart are GPT-OSS 120B (Pro thinks longer), and Fast is GPT-OSS 20B (open models from OpenAI). Vision, used for photos, is Qwen3.8 27B. All run through Groq.</p>
-    <p>Chats are saved in this browser only, not in the app's account storage. Photos, and snapshots from videos, are sent to get a reply and are not saved. When web search is on, your question is also sent to Tavily. Your messages pass through Cloudflare and Groq to get replies. The account storage keeps your username and a scrambled form of your password. Don't share secrets here.</p>
+    <p>Chats are saved in this browser only, not in the app's account storage. Photos, and snapshots from videos, are sent to get a reply and are not saved. Text from attached files is sent with your questions until you remove it, and is not saved. When web search is on, your question is also sent to Tavily. Your messages pass through Cloudflare and Groq to get replies. The account storage keeps your username and a scrambled form of your password. Don't share secrets here.</p>
   </details>
   <button onclick="logout()">Log out</button>
 </nav>
@@ -139,7 +139,7 @@ function el(tag, cls, text) {
   node.textContent = text;
   return node;
 }
-let photo = "", isVideo = false, web = false;
+let photo = "", isVideo = false, web = false, doc = "";
 
 function toggleWeb() {
   web = !web;
@@ -150,6 +150,7 @@ try { $("model").value = localStorage.getItem("model") || "smart"; } catch (e) {
 
 function clearPhoto() {
   photo = "";
+  doc = "";
   isVideo = false;
   $("kind").textContent = "📷 Photo attached";
   $("photo").value = "";
@@ -165,7 +166,8 @@ const once = (node, name) => new Promise((ok, fail) => {
 async function pickFile(file) {
   if (!file) return;
   clearPhoto();
-  if (!file.type.startsWith("video/")) return pickPhoto(file);
+  if (file.type.startsWith("image/")) return pickPhoto(file);
+  if (!file.type.startsWith("video/")) return pickDoc(file);
   $("kind").textContent = "Reading video...";
   $("picked").hidden = false;
   const video = document.createElement("video");
@@ -197,6 +199,39 @@ async function pickFile(file) {
     alert("That video could not be read. Try a shorter one.");
   }
   URL.revokeObjectURL(url);
+}
+
+async function pickDoc(file) {
+  $("kind").textContent = "Reading file...";
+  $("picked").hidden = false;
+  try {
+    if (file.size > 10000000) throw new Error();
+    let text = "";
+    if (/\.pdf$/i.test(file.name)) {
+      const base = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/";
+      const pdfjs = await import(base + "pdf.min.mjs");
+      pdfjs.GlobalWorkerOptions.workerSrc = base + "pdf.worker.min.mjs";
+      const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise;
+      for (let n = 1; n <= pdf.numPages && text.length <= 12000; n++) {
+        const page = await (await pdf.getPage(n)).getTextContent();
+        text += page.items.map(i => i.str + (i.hasEOL ? "\n" : "")).join("") + "\n";
+      }
+    } else text = await file.text();
+    if (!text.trim()) throw new Error();
+    doc = text.slice(0, 12000);
+    $("kind").textContent = "📄 " + file.name + (text.length > 12000 ? " (only the first part fits)" : "");
+  } catch (e) {
+    clearPhoto();
+    alert("I could not read that file. Scanned PDFs and files over 10 MB don't work.");
+  }
+}
+
+function download(name, text) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
 }
 
 // Shrink the photo before sending it
@@ -237,11 +272,20 @@ function bubble(m) {
   const node = el("div", "message " + (m.role === "user" ? "user" : "ai"), m.content);
   if (m.role !== "user") {
     const copy = el("button", "note", "Copy");
-    copy.style.display = "block";
     copy.onclick = async () => {
       try { await navigator.clipboard.writeText(m.content); copy.textContent = "Copied"; } catch (e) {}
     };
     node.append(copy);
+    const save1 = el("button", "note", "⬇ Download answer");
+    save1.onclick = () => download("answer.txt", m.content);
+    node.append(save1);
+    const code = m.content.match(/```(\w*)[^\n]*\n([\s\S]*?)```/);
+    if (code) {
+      const types = { html: "html", javascript: "js", js: "js", python: "py", css: "css", json: "json", csv: "csv" };
+      const save2 = el("button", "note", "⬇ Download code");
+      save2.onclick = () => download("file." + (types[code[1].toLowerCase()] || "txt"), code[2]);
+      node.append(save2);
+    }
     const page = m.content.match(/```html\s*\n([\s\S]*?)```/i);
     if (page) {
       const view = el("button", "main", "▶ Preview");
@@ -307,6 +351,7 @@ function showLogin(message) {
 function newChat() {
   if (busy) return;
   current = null;
+  clearPhoto();
   $("side").hidden = true;
   draw();
 }
@@ -332,14 +377,14 @@ async function sendMessage() {
   $("chat").scrollTop = $("chat").scrollHeight;
   $("question").value = "";
   try {
-    const { status, data } = await api("chat", { message: prompt, history, model: $("model").value, image: photo, web });
+    const { status, data } = await api("chat", { message: prompt, history, model: $("model").value, image: photo, web, doc });
     if (status === 401) showLogin(data.error);
     if (data.reply) {
       if (!current) { current = { title: shown.slice(0, 40), messages: [] }; chats.unshift(current); }
       current.messages.push({ role: "user", content: shown }, { role: "assistant", content: data.reply });
       current.messages = current.messages.slice(-100);
       store();
-      clearPhoto();
+      if (photo) clearPhoto();
       draw();
     } else {
       reply.textContent = data.error || "Error " + status;
