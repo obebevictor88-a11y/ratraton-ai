@@ -69,7 +69,6 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
     <input id="photo" type="file" accept="image/*,video/*,.pdf,.txt,.md,.csv,.json,.js,.html,.css,.py" hidden onchange="pickFile(this.files[0])">
     <button id="web" aria-label="Web search" aria-pressed="false" onclick="toggleWeb()">🌐</button>
     <button id="agent" aria-label="Agent mode" aria-pressed="false" onclick="toggleAgent()">🧠</button>
-    <button id="mic" aria-label="Voice input" title="Speak your message" onclick="startVoice()">🎙️</button>
     <textarea id="question" rows="1" placeholder="Ask anything..."></textarea>
     <button class="main" aria-label="Send" onclick="sendMessage()">↑</button>
   </div>
@@ -345,9 +344,6 @@ function bubble(m) {
       try { await navigator.clipboard.writeText(m.content); copy.textContent = "Copied"; } catch (e) {}
     };
     node.append(copy);
-    const speak = el("button", "note", "🔊 Speak");
-    speak.onclick = () => speakText(m.content);
-    node.append(speak);
     const save1 = el("button", "note", "⬇ Download answer");
     save1.onclick = () => download("answer.txt", m.content);
     node.append(save1);
@@ -432,39 +428,6 @@ async function logout() {
   if (busy) return;
   try { await api("logout", {}); } catch (e) {}
   showLogin();
-}
-
-
-// Voice input/output use browser speech features when supported by the device.
-let recognition = null;
-function startVoice() {
-  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SpeechRecognition) {
-    alert("Voice input is not supported in this browser. Try an up-to-date browser that supports speech recognition.");
-    return;
-  }
-  if (recognition) { recognition.stop(); recognition = null; $("mic").textContent = "🎙️"; return; }
-  recognition = new SpeechRecognition();
-  recognition.lang = navigator.language || "en-US";
-  recognition.interimResults = false;
-  recognition.maxAlternatives = 1;
-  $("mic").textContent = "⏹️";
-  recognition.onresult = event => {
-    $("question").value = ($("question").value + " " + event.results[0][0].transcript).trim();
-  };
-  recognition.onerror = () => { $("mic").textContent = "🎙️"; recognition = null; };
-  recognition.onend = () => { $("mic").textContent = "🎙️"; recognition = null; };
-  recognition.start();
-}
-function speakText(text) {
-  if (!("speechSynthesis" in window)) {
-    alert("Text-to-speech is not supported in this browser.");
-    return;
-  }
-  window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(text.slice(0, 12000));
-  utterance.lang = navigator.language || "en-US";
-  window.speechSynthesis.speak(utterance);
 }
 
 async function sendMessage() {
