@@ -136,9 +136,9 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
   </details>
   <details class="note"><summary>About and privacy</summary>
     <p>Made by obebevictor88. Pro and Smart are GPT-OSS 120B (Pro thinks longer), and Fast is GPT-OSS 20B (open models from OpenAI). Vision, used for photos, is Qwen3.8 27B. All run through Groq.</p>
-    <p>Your newest 30 chats are saved on this device and in your account on Cloudflare, so they follow you when you log in. Deleting a chat removes it from your account. Photos, and snapshots from videos, are sent to get a reply and are not saved. Text from attached files is sent with your questions until you remove it, and is not saved. Voice input uses your browser's speech service, which may send the audio to the browser maker. When web search is on, your question is also sent to Tavily. Your messages pass through Cloudflare and Groq to get replies. The account storage keeps your username, a scrambled form of your password, and anything you ask it to remember. Friend messages are stored on Cloudflare, are not end-to-end encrypted, and recent ones are shown to the app owner if reported. Don't share secrets here.</p>
+    <p>Your newest 30 chats are saved on this device and in your account on Cloudflare, so they follow you when you log in. Deleting a chat removes it from your account. Photos, and snapshots from videos, are sent to get a reply and are not saved. Text from attached files is sent with your questions until you remove it, and is not saved. Voice input uses your browser's speech service, which may send the audio to the browser maker. When web search is on, your question is also sent to Tavily. Your messages pass through Cloudflare and Groq to get replies. The account storage keeps your username, a scrambled form of your password, and anything you ask it to remember, and your profile. Friend messages are stored on Cloudflare, are not end-to-end encrypted, and recent ones are shown to the app owner if reported. Don't share secrets here.</p>
   </details>
-  <button onclick="openFriends()">👥 Friends</button>
+  <button onclick="openFriends(false)">👥 Friends</button>
   <button id="account" onclick="openSettings()">⚙️ Settings</button>
   <button id="logoutButton" onclick="logout()">Log out</button>
 </nav>
@@ -492,7 +492,7 @@ function playVideo(scenes) {
   requestAnimationFrame(frame);
 }
 
-function openFriends() {
+function openFriends(editing) {
   $("side").hidden = true;
   const box = el("div", "", ""), top = el("div", "", ""), main = el("div", "", "");
   box.style.cssText = "position:fixed;inset:0;z-index:4;background:var(--bg);display:flex;flex-direction:column;padding:env(safe-area-inset-top) 12px env(safe-area-inset-bottom)";
@@ -519,6 +519,7 @@ function openFriends() {
 
   async function home(body = {}) {
     clearInterval(timer);
+    main.style.textAlign = "";
     const data = await social(body);
     if (!data) return;
     top.replaceChildren(button("✕ Close", close));
@@ -526,12 +527,12 @@ function openFriends() {
     input.placeholder = "Friend's username";
     input.autocapitalize = "none";
     main.replaceChildren(el("h3", "", "Friends"), input, button("Send request", () => home({ action: "add", name: input.value }), "main"));
-    data.requests.forEach(n => row(n + " wants to be friends", button("Accept", () => home({ action: "accept", name: n })), button("Ignore", () => home({ action: "remove", name: n }))));
-    data.friends.forEach(n => row(data.unread[n] ? n + " (" + data.unread[n] + " new)" : n, button("Message", () => chat(n), "main")));
+    data.requests.forEach(n => row(n + " wants to be friends", button("Profile", () => profile(n)), button("Accept", () => home({ action: "accept", name: n })), button("Ignore", () => home({ action: "remove", name: n }))));
+    data.friends.forEach(n => row(data.unread[n] ? n + " (" + data.unread[n] + " new)" : n, button("Profile", () => profile(n)), button("Message", () => chat(n), "main")));
     showUnread(data);
     main.append(el("h3", "", "Find new friends (18+)"));
     main.append(button(data.discover ? "Hide me" : "I am 18 or older. Show me to others", () => home({ action: "discover", on: !data.discover, adult: true })));
-    data.people.forEach(n => row(n, button("Add", () => home({ action: "add", name: n }))));
+    data.people.forEach(n => row(n, button("Profile", () => profile(n)), button("Add", () => home({ action: "add", name: n }))));
     main.append(el("p", "note", "Don't share your address, passwords or money with people you meet here."));
     data.blocked.forEach(n => row("Blocked: " + n, button("Unblock", () => home({ action: "unblock", name: n }))));
     data.reports.forEach(r => row(r.reporter + " reported " + r.target + ": " + r.reason + " " + r.evidence, button("Ban " + r.target, () => { if (confirm("Ban " + r.target + "?")) home({ action: "ban", name: r.target }); })));
@@ -572,9 +573,55 @@ function openFriends() {
     timer = setInterval(() => { if (!document.hidden) load({}); }, 8000);
   }
 
+  const colors = ["#6d4fd8", "#1f7a8c", "#b83b5e", "#2f7d46", "#b5651d", "#3455a4"];
+  async function profile(name) {
+    clearInterval(timer);
+    const data = await social({ action: "profile", name });
+    if (!data) return;
+    const p = data.profile, mine = p.name === username;
+    const avatar = el("div", "", p.emoji);
+    avatar.style.cssText = "width:96px;height:96px;border-radius:50%;margin:16px auto;display:flex;align-items:center;justify-content:center;font-size:48px";
+    avatar.style.background = colors[p.color] || colors[0];
+    top.replaceChildren(button("← Back", () => home()));
+    main.replaceChildren(avatar);
+    main.style.textAlign = "center";
+    if (!mine) {
+      main.append(el("h3", "", p.display || p.name), el("p", "note", "@" + p.name), el("p", "", p.about),
+        button("Block", () => { if (confirm("Block " + p.name + "?")) home({ action: "block", name: p.name }); }),
+        button("Report", () => { const reason = prompt("What is wrong?"); if (reason) home({ action: "report", name: p.name, reason }); }));
+      return;
+    }
+    const field = (hint, value, max) => {
+      const input = el("input", "", "");
+      input.placeholder = hint;
+      input.value = value;
+      input.maxLength = max;
+      input.style.cssText = "width:100%;margin:6px 0";
+      return input;
+    };
+    const display = field("Display name", p.display, 30), about = field("About me", p.about, 150);
+    const pick = (options, value) => {
+      const list = document.createElement("select");
+      options.forEach(([v, text]) => list.add(new Option(text, v)));
+      list.value = value;
+      list.style.margin = "4px";
+      return list;
+    };
+    const emoji = pick(["🙂", "😎", "🎨", "🎬", "⚽", "🎮", "🎵", "📚", "🚀", "🦁"].map(x => [x, x]), p.emoji);
+    const color = pick(["Purple", "Teal", "Pink", "Green", "Orange", "Blue"].map((x, i) => [i, x]), p.color);
+    const note = el("p", "note", "Friends can see this. Don't include your address, phone number or school.");
+    main.append(display, about, emoji, color, note, button("Save profile", async () => {
+      if (await social({ action: "saveProfile", display: display.value, about: about.value, emoji: emoji.value, color: Number(color.value) })) {
+        note.textContent = "Saved.";
+        avatar.textContent = emoji.value;
+        avatar.style.background = colors[color.value];
+      }
+    }, "main"));
+  }
+
   box.append(top, main);
   document.body.append(box);
-  home();
+  if (editing) profile(username); else home();
 }
 
 function pref(key) {
@@ -622,6 +669,9 @@ function setup() {
   settings.append(help);
   const about = section("About and privacy");
   if (about) settings.append(about);
+  const edit = el("button", "", "🪪 Edit profile");
+  edit.onclick = () => { $("settings").hidden = true; openFriends(true); };
+  settings.append(edit);
   const out = $("logoutButton");
   out.textContent = "↪ Log out";
   out.onclick = () => { $("settings").hidden = true; logout(); };
@@ -652,7 +702,7 @@ function format(node, text) {
 function showUnread(data) {
   const count = Object.values(data.unread || {}).reduce((a, b) => a + b, 0) + (data.requests || []).length;
   document.querySelector('[aria-label="Chat history"]').classList.toggle("alert", count > 0);
-  const friends = document.querySelector('[onclick="openFriends()"]');
+  const friends = document.querySelector('[onclick="openFriends(false)"]');
   friends.textContent = count ? "👥 Friends (" + count + " new)" : "👥 Friends";
 }
 
