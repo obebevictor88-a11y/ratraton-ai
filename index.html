@@ -305,6 +305,7 @@ header>button[aria-label="Chat history"]{visibility:hidden}
 @keyframes blink{0%,94%,100%{transform:scaleY(1)}97%{transform:scaleY(.1)}}
 @keyframes bob{50%{transform:translateY(-4px)}}
 @media(prefers-reduced-motion:reduce){.talker *{animation:none!important}}
+.vbar input{flex:1;min-width:0;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--card)}
 </style>
 </head>
 <body>
@@ -825,7 +826,36 @@ function preview(original) {
       try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== "AbortError") download(file.name, editor.value); }
     })
   );
-  box.append(top, frame, editor, bottom);
+  const linkRow = el("div", "vbar", "");
+  const getLink = button("Get link", async () => {
+    if (!confirm("Anyone with the link can open this page for 90 days. Do not share private details. Continue?")) return;
+    getLink.disabled = true;
+    try {
+      const { data } = await api("publish", { html: editor.value });
+      if (!data.id) throw new Error(data.error);
+      const url = location.origin + "/p/" + data.id;
+      const field = el("input", "", "");
+      field.readOnly = true;
+      field.value = url;
+      field.setAttribute("aria-label", "Page link");
+      linkRow.replaceChildren(field,
+        button("Copy", async () => { try { await navigator.clipboard.writeText(url); note.textContent = "Link copied"; } catch (e) { field.select(); } }),
+        button("Remove", async () => {
+          try {
+            const res = await api("publish", { remove: data.id });
+            if (res.status !== 200) throw new Error();
+            linkRow.replaceChildren(getLink);
+            getLink.disabled = false;
+            note.textContent = "Link removed";
+          } catch (e) { note.textContent = "Could not remove the link"; }
+        }));
+    } catch (e) {
+      getLink.disabled = false;
+      note.textContent = e.message || "Could not make a link";
+    }
+  });
+  linkRow.append(getLink);
+  box.append(top, frame, editor, linkRow, bottom);
   document.body.append(box);
   show(false);
 }
