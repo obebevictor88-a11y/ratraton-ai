@@ -784,9 +784,7 @@ function setup() {
   settings.append(name,
     choice("🎨 Appearance", "theme", [["", "Same as phone"], ["light", "Light"], ["dark", "Dark"]], v => document.documentElement.dataset.theme = v),
     choice("🌍 Reply language", "language", [["", "Automatic"], ...["English", "Yoruba", "Hausa", "Igbo", "Nigerian Pidgin", "French"].map(x => [x, x])]),
-    choice("🔊 Voice", "voice", [["", "Phone default"], ["female", "Female"], ["male", "Male"]], () => {
-      if (!window.speechSynthesis) return;
-      speechSynthesis.cancel();
+    choice("🔊 Voice", "voice", [["", "Female"], ["male", "Male"]], () => {
       say("Hi, I am RATRATON.");
     }));
   [section("Memory"), section("Change password")].forEach(d => d && settings.append(d));
@@ -930,14 +928,61 @@ const VOICE_NAMES = {
 };
 if (window.speechSynthesis) speechSynthesis.getVoices(); // makes the phone load its voices
 
-function say(text) {
+// Natural voice from the server, with the phone's own voice as a backup
+const player = new Audio();
+let speaking = 0; // changes on every start or stop, so old requests are ignored
+
+function silence() {
+  const wav = new Uint8Array(844), view = new DataView(wav.buffer);
+  const word = (at, t) => [...t].forEach((c, i) => wav[at + i] = c.charCodeAt(0));
+  word(0, "RIFF"); view.setUint32(4, 836, true); word(8, "WAVEfmt "); view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); view.setUint16(22, 1, true); view.setUint32(24, 8000, true); view.setUint32(28, 8000, true);
+  view.setUint16(32, 1, true); view.setUint16(34, 8, true); word(36, "data"); view.setUint32(40, 800, true);
+  wav.fill(128, 44);
+  return URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
+}
+const quiet = silence();
+
+function stopVoice() {
+  speaking++;
+  player.pause();
+  player.removeAttribute("src");
+  if (window.speechSynthesis) speechSynthesis.cancel();
+}
+const isSpeaking = () => (player.src && !player.ended && player.src !== quiet) || (window.speechSynthesis && speechSynthesis.speaking);
+
+function phoneVoice(text) {
+  if (!window.speechSynthesis) return;
   const words = new SpeechSynthesisUtterance(text), want = pref("voice");
   if (want) {
     const voice = speechSynthesis.getVoices().find(v => v.lang.startsWith("en") && VOICE_NAMES[want].test(v.name));
     if (voice) { words.voice = voice; words.lang = voice.lang; }
-    else words.pitch = want === "male" ? 0.6 : 1.3; // no matching voice on this phone
+    else words.pitch = want === "male" ? 0.6 : 1.3;
   }
   speechSynthesis.speak(words);
+}
+
+async function say(text) {
+  stopVoice();
+  const turn = speaking;
+  // The natural voice speaks English only
+  if (["Yoruba", "Hausa", "Igbo", "French"].includes(pref("language"))) return phoneVoice(text);
+  player.src = quiet;
+  player.play().catch(() => {}); // iPhones only allow sound that starts from a tap
+  try {
+    const response = await fetch("/api/speak", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+      body: JSON.stringify({ text: text.slice(0, 1500), voice: pref("voice") })
+    });
+    if (!response.ok) throw new Error();
+    const sound = await response.blob();
+    if (turn !== speaking) return;
+    player.src = URL.createObjectURL(sound);
+    await player.play();
+  } catch (e) {
+    if (turn === speaking) { player.removeAttribute("src"); phoneVoice(text); }
+  }
 }
 
 function actions(m, node) {
@@ -951,8 +996,7 @@ function actions(m, node) {
     } catch (e) {}
   });
   const speak = iconButton("speak", "Read aloud", () => {
-    if (!window.speechSynthesis) return;
-    if (speechSynthesis.speaking) return speechSynthesis.cancel();
+    if (isSpeaking()) return stopVoice();
     const text = (node.querySelector(".md") || node).cloneNode(true);
     text.querySelectorAll("pre,button,.acts").forEach(x => x.remove());
     say(spoken(text.textContent).slice(0, 4000));
