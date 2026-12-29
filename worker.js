@@ -161,6 +161,7 @@ export class Social {
       "messages (id INTEGER PRIMARY KEY, sender TEXT, recipient TEXT, text TEXT, at INTEGER)",
       "chats (owner TEXT, id TEXT, title TEXT, messages TEXT, updated INTEGER, PRIMARY KEY (owner, id))",
       "seen (me TEXT, friend TEXT, last INTEGER, PRIMARY KEY (me, friend))",
+      "profiles (name TEXT PRIMARY KEY, display TEXT, about TEXT, emoji TEXT, color INTEGER)",
       "reports (id INTEGER PRIMARY KEY, reporter TEXT, target TEXT, reason TEXT, evidence TEXT, at INTEGER)"
     ]) this.sql.exec("CREATE TABLE IF NOT EXISTS " + table);
   }
@@ -188,7 +189,7 @@ export class Social {
 
   async fetch(request) {
     if (request.url.endsWith("/chats")) return this.saveChats(request);
-    const { me, admin, action, name, on, adult, text, reason } = await request.json();
+    const { me, admin, action, name, on, adult, text, reason, display, about, emoji, color } = await request.json();
     const run = (query, ...values) => this.sql.exec(query, ...values).toArray();
     const reply = (data, status = 200) => Response.json(data, { status });
     run("INSERT OR IGNORE INTO people (name) VALUES (?)", me);
@@ -198,6 +199,19 @@ export class Social {
     const friends = () => run("SELECT 1 FROM links WHERE state = 'friends' AND ((a = ? AND b = ?) OR (a = ? AND b = ?))", me, name, name, me).length > 0;
     const unlink = () => run("DELETE FROM links WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)", me, name, name, me);
     const block = () => { unlink(); run("INSERT OR IGNORE INTO blocks VALUES (?, ?)", me, name); };
+
+    if (action === "saveProfile") {
+      run("INSERT OR REPLACE INTO profiles VALUES (?, ?, ?, ?, ?)", me, String(display || "").trim().slice(0, 30), String(about || "").trim().slice(0, 150), String(emoji || "").slice(0, 8), Number(color) || 0);
+    }
+    if (action === "profile" || action === "saveProfile") {
+      const who = action === "profile" && name ? name : me;
+      const open = who === me || (!blocked() && (friends() ||
+        run("SELECT 1 FROM links WHERE a = ? AND b = ? AND state = 'pending'", who, me).length > 0 ||
+        run("SELECT COUNT(*) AS n FROM people WHERE name IN (?, ?) AND discover = 1", me, who)[0].n === 2));
+      if (!open) return reply({ error: "This profile is private." }, 403);
+      const row = run("SELECT display, about, emoji, color FROM profiles WHERE name = ?", who)[0];
+      return reply({ profile: { name: who, display: "", about: "", emoji: "🙂", color: 0, ...row } });
+    }
 
     if (action === "discover") {
       if (on && !adult) return reply({ error: "Finding new friends is for adults (18+)." }, 403);
@@ -219,7 +233,7 @@ export class Social {
       run("DELETE FROM blocks WHERE a = ? AND b = ?", me, name);
     } else if (action === "report") {
       const evidence = run("SELECT text FROM messages WHERE sender = ? AND recipient = ? ORDER BY id DESC LIMIT 10", name, me);
-      run("INSERT INTO reports (reporter, target, reason, evidence, at) VALUES (?, ?, ?, ?, ?)", me, name, String(reason || "").slice(0, 300), JSON.stringify(evidence.map(m => m.text)), Date.now());
+      run("INSERT INTO reports (reporter, target, reason, evidence, at) VALUES (?, ?, ?, ?, ?)", me, name, String(reason || "").slice(0, 300), JSON.stringify([...run("SELECT display, about FROM profiles WHERE name = ?", name).map(p => "Profile: " + p.display + " / " + p.about), ...evidence.map(m => m.text)]), Date.now());
       block();
     } else if (action === "send" || action === "chat") {
       if (!friends() || blocked()) return reply({ error: "You are not friends." }, 403);
