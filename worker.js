@@ -68,6 +68,11 @@ export default {
         const room = env.SOCIAL.get(env.SOCIAL.idFromName("main"));
         return room.fetch("https://social/", { method: "POST", body: JSON.stringify({ ...body, name, me: owner, admin: owner === String(env.OWNER || "").trim().toLowerCase() }) });
       }
+      if (path === "/api/chats") {
+        if (!(await env.SOCIAL_LIMIT.limit({ key: "chats:" + owner })).success) return tooFast();
+        const room = env.SOCIAL.get(env.SOCIAL.idFromName("main"));
+        return room.fetch("https://social/chats", { method: "POST", body: JSON.stringify({ ...body, me: owner }) });
+      }
       const memoryKey = "memory:" + owner;
       const memories = await env.USERS.get(memoryKey, "json") || [];
       if (path === "/api/memory") {
@@ -154,11 +159,34 @@ export class Social {
       "links (a TEXT, b TEXT, state TEXT, PRIMARY KEY (a, b))",
       "blocks (a TEXT, b TEXT, PRIMARY KEY (a, b))",
       "messages (id INTEGER PRIMARY KEY, sender TEXT, recipient TEXT, text TEXT, at INTEGER)",
+      "chats (owner TEXT, id TEXT, title TEXT, messages TEXT, updated INTEGER, PRIMARY KEY (owner, id))",
       "reports (id INTEGER PRIMARY KEY, reporter TEXT, target TEXT, reason TEXT, evidence TEXT, at INTEGER)"
     ]) this.sql.exec("CREATE TABLE IF NOT EXISTS " + table);
   }
 
+  // Each person's saved AI chats (newest 30)
+  async saveChats(request) {
+    const { me, action, id, title, messages } = await request.json();
+    const run = (query, ...values) => this.sql.exec(query, ...values).toArray();
+    const key = String(id || "").slice(0, 60);
+    if (action === "save" && key && Array.isArray(messages)) {
+      const clean = messages.slice(-100).map(m => ({ role: m.role === "user" ? "user" : "assistant", content: String(m.content || "").slice(0, 20000) }));
+      while (clean.length > 2 && JSON.stringify(clean).length > 400000) clean.splice(0, 2);
+      run("INSERT OR REPLACE INTO chats VALUES (?, ?, ?, ?, ?)", me, key, String(title || "Chat").slice(0, 60), JSON.stringify(clean), Date.now());
+      run("DELETE FROM chats WHERE owner = ? AND id NOT IN (SELECT id FROM chats WHERE owner = ? ORDER BY updated DESC LIMIT 30)", me, me);
+      return Response.json({ ok: true });
+    }
+    if (action === "delete") {
+      run("DELETE FROM chats WHERE owner = ? AND id = ?", me, key);
+      return Response.json({ ok: true });
+    }
+    // List ids first, then each chat, so one reply never gets too large to read
+    if (action === "get") return Response.json({ chat: run("SELECT id, title, messages FROM chats WHERE owner = ? AND id = ?", me, key)[0] || null });
+    return Response.json({ list: run("SELECT id, updated FROM chats WHERE owner = ? ORDER BY updated DESC", me) });
+  }
+
   async fetch(request) {
+    if (request.url.endsWith("/chats")) return this.saveChats(request);
     const { me, admin, action, name, on, adult, text, reason } = await request.json();
     const run = (query, ...values) => this.sql.exec(query, ...values).toArray();
     const reply = (data, status = 200) => Response.json(data, { status });
