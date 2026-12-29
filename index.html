@@ -351,6 +351,70 @@ function download(name, text) {
   setTimeout(() => URL.revokeObjectURL(link.href), 60000);
 }
 
+// ---------- PDF, Word and Excel files ----------
+function loadScript(src) {
+  return new Promise((done, fail) => {
+    if (document.querySelector('script[src="' + src + '"]')) return done();
+    const tag = document.createElement("script");
+    tag.src = src;
+    tag.onload = done;
+    tag.onerror = () => { tag.remove(); fail(new Error("Could not load")); };
+    document.head.append(tag);
+  });
+}
+
+// Turns a shown answer into a list of headings, lines and table rows
+function blocks(root) {
+  return [...root.querySelectorAll("h1,h2,h3,h4,p,li,pre,tr")].filter(n => !(n.tagName === "P" && n.closest("li"))).map(n => {
+    const copy = n.cloneNode(true);
+    copy.querySelectorAll("ul,ol").forEach(x => x.remove());
+    const text = n.tagName === "TR" ? [...n.cells].map(c => c.textContent.trim()).join("  |  ") : copy.textContent.trim();
+    return { tag: n.tagName, text: (n.tagName === "LI" ? "• " : "") + text };
+  }).filter(b => b.text);
+}
+
+async function savePdf(root) {
+  await loadScript("https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js");
+  const pdf = new jspdf.jsPDF();
+  let y = 20;
+  for (const b of blocks(root)) {
+    const head = b.tag[0] === "H";
+    pdf.setFont(b.tag === "PRE" ? "courier" : "helvetica", head ? "bold" : "normal");
+    pdf.setFontSize(head ? 15 : 11);
+    for (const line of pdf.splitTextToSize(b.text.replace(/\p{Extended_Pictographic}|\uFE0F/gu, ""), 180)) {
+      if (y > 280) { pdf.addPage(); y = 20; }
+      pdf.text(line, 15, y);
+      y += head ? 8 : 6;
+    }
+    y += 2;
+  }
+  pdf.save("ratraton.pdf");
+}
+
+async function saveWord(root) {
+  await loadScript("https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js");
+  const children = blocks(root).map(b => new docx.Paragraph({
+    heading: b.tag[0] === "H" ? "Heading" + b.tag[1] : undefined,
+    children: b.text.split("\n").map((line, i) => new docx.TextRun({ text: line, break: i ? 1 : 0 }))
+  }));
+  saveBlob("ratraton.docx", await docx.Packer.toBlob(new docx.Document({ sections: [{ children }] })));
+}
+
+async function saveExcel(root) {
+  await loadScript("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js");
+  const book = XLSX.utils.book_new();
+  root.querySelectorAll("table").forEach((table, i) => XLSX.utils.book_append_sheet(book, XLSX.utils.table_to_sheet(table, { raw: true }), "Table " + (i + 1)));
+  XLSX.writeFile(book, "ratraton.xlsx");
+}
+
+function saveBlob(name, blob) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}
+
 // Shrink the photo before sending it
 async function pickPhoto(file) {
   if (!file) return;
@@ -443,19 +507,34 @@ async function changePassword() {
 
 async function makeVideo() {
   const topic = $("topic").value.trim(), note = $("videoNote");
-  if (!topic || busy) return;
+  if (!topic || busy || makingVideo) return;
+  makingVideo = true;
   note.textContent = "Writing scenes...";
   try {
-    const { data } = await api("chat", { model: "smart", history: [], message: 'Write a short explainer video about: ' + topic + '. Reply with only a JSON array of 6 scenes, each {"emoji":"one emoji","text":"one sentence, under 18 words"}.' });
+    const { data } = await api("chat", { model: "smart", history: [], message: 'Write a short explainer video about: ' + topic + '. Reply with only a JSON array of 6 scenes, each {"emoji":"one emoji","text":"one sentence, under 18 words","picture":"detailed visual description of the scene in English, no words or letters in the picture"}.' });
     const reply = data.reply || "";
     const scenes = JSON.parse(reply.slice(reply.indexOf("["), reply.lastIndexOf("]") + 1)).slice(0, 8);
     if (!scenes.length) throw new Error();
-    note.textContent = "";
+    for (let i = 0; i < scenes.length; i++) {
+      note.textContent = "Painting picture " + (i + 1) + " of " + scenes.length + "...";
+      try {
+        const made = await api("image", { prompt: String(scenes[i].picture || scenes[i].text) });
+        if (!made.data.url) continue;
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.src = made.data.url;
+        await img.decode();
+        scenes[i].img = img;
+      } catch (e) {}
+    }
+    note.textContent = scenes.some(s => s.img) ? "" : "Pictures failed, using emojis.";
     playVideo(scenes);
   } catch (e) {
     note.textContent = "Could not make the scenes. Please try again.";
   }
+  makingVideo = false;
 }
+let makingVideo = false;
 
 // Draws the scenes on a canvas and records them (no sound)
 function playVideo(scenes) {
@@ -500,13 +579,21 @@ function playVideo(scenes) {
     const t = time - i;
     pen.fillStyle = colors[i % colors.length];
     pen.fillRect(0, 0, 720, 1280);
+    const img = scenes[i].img;
+    if (img) {
+      // Fill the tall screen and zoom in slowly
+      const size = 1280 * (1 + t * 0.12);
+      pen.drawImage(img, (720 - size) / 2, (1280 - size) / 2, size, size);
+      pen.fillStyle = "rgba(0,0,0,0.55)";
+      pen.fillRect(0, 780, 720, 500);
+    }
     pen.textAlign = "center";
     pen.fillStyle = "#fff";
     pen.font = 220 + Math.sin(t * 6) * 15 + "px system-ui";
-    pen.fillText(String(scenes[i].emoji || "✦"), 360, 480);
+    if (!img) pen.fillText(String(scenes[i].emoji || "✦"), 360, 480);
     pen.globalAlpha = Math.min(1, t * 4);
     pen.font = "bold 52px system-ui";
-    let line = "", y = 720;
+    let line = "", y = img ? 870 : 720;
     for (const word of String(scenes[i].text || "").split(" ")) {
       if (line && pen.measureText(line + " " + word).width > 620) {
         pen.fillText(line, 360, y);
@@ -807,6 +894,17 @@ function bubble(m) {
     const save1 = el("button", "note", "⬇ Download answer");
     save1.onclick = () => download("answer.txt", m.content);
     node.append(save1);
+    const text = node.querySelector(".md");
+    const kinds = [["📄 PDF", savePdf], ["📝 Word", saveWord]];
+    if (text && text.querySelector("table")) kinds.push(["📊 Excel", saveExcel]);
+    for (const [label, make] of text ? kinds : []) {
+      const button = el("button", "note", label);
+      button.onclick = async () => {
+        button.textContent = "Making...";
+        try { await make(text); button.textContent = label; } catch (e) { button.textContent = "Failed, tap again"; }
+      };
+      node.append(button);
+    }
     const code = m.content.match(/```(\w*)[^\n]*\n([\s\S]*?)```/);
     if (code) {
       const types = { html: "html", javascript: "js", js: "js", python: "py", css: "css", json: "json", csv: "csv" };
