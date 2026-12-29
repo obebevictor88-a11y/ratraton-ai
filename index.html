@@ -435,6 +435,74 @@ async function pickPhoto(file) {
   }
 }
 
+// ---------- Code sandbox ----------
+// Code runs in a background worker inside a locked frame, so it can't read your login or freeze the app
+let stopRun = null;
+function runCode(code, python) {
+  if (stopRun) stopRun();
+  const box = el("div", "", ""), out = el("pre", "", ""), status = el("div", "note", python ? "Loading Python (first time is slow)..." : "Running...");
+  box.style.cssText = "position:fixed;inset:0;z-index:6;background:var(--bg);color:var(--text);display:flex;flex-direction:column;gap:8px;padding:calc(10px + env(safe-area-inset-top)) 14px calc(10px + env(safe-area-inset-bottom))";
+  out.style.cssText = "flex:1;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:0";
+  const frame = document.createElement("iframe");
+  frame.setAttribute("sandbox", "allow-scripts");
+  frame.hidden = true;
+
+  // This part runs inside the worker
+  const job = `
+    let size = 0;
+    const send = (text) => { if (size < 20000) { size += text.length + 1; postMessage({ text }); } };
+    const show = v => { if (typeof v === "string") return v; try { return JSON.stringify(v) ?? String(v); } catch (e) { return String(v); } };
+    for (const k of ["log", "info", "warn", "error"]) console[k] = (...a) => send(a.map(show).join(" "));
+    onmessage = async ({ data }) => {
+      try {
+        if (data.python) {
+          importScripts("https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js");
+          const py = await loadPyodide();
+          py.setStdout({ batched: send });
+          py.setStderr({ batched: send });
+          await py.loadPackagesFromImports(data.code);
+          postMessage({ started: true });
+          await py.runPythonAsync(data.code);
+        } else {
+          postMessage({ started: true });
+          await new (Object.getPrototypeOf(async () => {}).constructor)(data.code)();
+          await new Promise(r => setTimeout(r, 500));
+        }
+      } catch (e) { send("Error: " + (e.message || e)); }
+      postMessage({ done: true });
+    };`;
+  frame.srcdoc = "<script>onmessage = e => { const w = new Worker(URL.createObjectURL(new Blob([e.data.job], { type: 'text/javascript' }))); w.onmessage = m => parent.postMessage(m.data, '*'); w.onerror = x => parent.postMessage({ text: 'Error: ' + x.message, done: true }, '*'); w.postMessage(e.data); };<\/script>";
+
+  let timer = null;
+  const finish = note => {
+    clearTimeout(timer);
+    removeEventListener("message", listen);
+    frame.remove(); // removing the frame also stops the worker
+    status.textContent = note;
+    if (!out.textContent) out.textContent = "(no output)";
+    stopRun = null;
+  };
+  const listen = e => {
+    if (e.source !== frame.contentWindow) return;
+    const d = e.data || {};
+    if (d.text !== undefined) out.textContent += String(d.text) + "\n";
+    if (d.started) {
+      status.textContent = "Running...";
+      clearTimeout(timer);
+      timer = setTimeout(() => finish("Stopped after 10 seconds."), 10000);
+    }
+    if (d.done) finish("Finished.");
+  };
+  addEventListener("message", listen);
+  frame.onload = () => frame.contentWindow && frame.contentWindow.postMessage({ job, code, python }, "*");
+  timer = setTimeout(() => finish("Could not start. Check your internet and try again."), 60000);
+  stopRun = () => { finish("Stopped."); box.remove(); };
+  const close = el("button", "main", "✕ Close");
+  close.onclick = () => { if (stopRun) stopRun(); box.remove(); };
+  box.append(close, status, out, frame);
+  document.body.append(box);
+}
+
 // Runs AI-made pages in a locked box that can't read your login
 function preview(code) {
   const box = el("div", "", "");
@@ -1050,6 +1118,14 @@ function bubble(m) {
       view.onclick = () => preview(page[1]);
       node.append(view);
     }
+    const runnable = [...m.content.matchAll(/```[ \t]*(\w*)[^\n]*\n([\s\S]*?)```/g)].filter(x => /^(js|javascript|python|py)$/i.test(x[1]));
+    runnable.forEach((x, i) => {
+      const python = /^p/i.test(x[1]);
+      const button = el("button", "main", "▶ Run " + (python ? "Python" : "JavaScript") + (runnable.length > 1 ? " " + (i + 1) : ""));
+      button.style.margin = "4px 6px 0 0";
+      button.onclick = () => runCode(x[2], python);
+      node.append(button);
+    });
     node.append(actions(m, node));
   }
   return node;
