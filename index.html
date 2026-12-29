@@ -4,6 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>RATRATON AI</title>
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="apple-mobile-web-app-title" content="RATRATON">
+<meta name="theme-color" content="#12111a">
+<script src="https://cdn.jsdelivr.net/npm/marked@14.1.4/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js"></script>
 <style>
 :root { --bg:#fbfaff; --side:#f1eff9; --card:#fff; --mine:#ebe7fb; --text:#1d1b2a; --dim:#6d6983; --line:#ddd9ec; --accent:#6d4fd8; color-scheme:light dark; }
 @media (prefers-color-scheme:dark) { :root { --bg:#12111a; --side:#191724; --card:#1f1d2c; --mine:#2c2845; --text:#efedf8; --dim:#9d99b3; --line:#343047; --accent:#9b80ff; } }
@@ -51,6 +57,15 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
 .panel input, .panel select { width:100%; margin:4px 0; }
 :root[data-theme="light"] { --bg:#fbfaff; --side:#f1eff9; --card:#fff; --mine:#ebe7fb; --text:#1d1b2a; --dim:#6d6983; --line:#ddd9ec; --accent:#6d4fd8; color-scheme:light; }
 :root[data-theme="dark"] { --bg:#12111a; --side:#191724; --card:#1f1d2c; --mine:#2c2845; --text:#efedf8; --dim:#9d99b3; --line:#343047; --accent:#9b80ff; color-scheme:dark; }
+.md { white-space:normal; }
+.md h1, .md h2, .md h3 { font-size:18px; margin:16px 0 8px; }
+.md p, .md ul, .md ol { margin:8px 0; }
+.md ul, .md ol { padding-left:22px; }
+.md pre { background:var(--side); border:1px solid var(--line); border-radius:12px; padding:12px; overflow-x:auto; }
+.md code { font-size:14px; }
+.md table { display:block; overflow-x:auto; border-collapse:collapse; }
+.md th, .md td { border:1px solid var(--line); padding:6px 10px; }
+.md a { color:var(--accent); }
 </style>
 </head>
 <body>
@@ -621,9 +636,19 @@ function openVideo() {
   $("videoSheet").hidden = false;
 }
 
+// Turns the AI's Markdown into clean text, removing anything unsafe
+function format(node, text) {
+  if (!window.marked || !window.DOMPurify) return;
+  const body = el("div", "md", "");
+  body.innerHTML = DOMPurify.sanitize(marked.parse(text, { breaks: true }), { FORBID_TAGS: ["img", "style", "form", "input", "button"], FORBID_ATTR: ["style", "class", "id"] });
+  body.querySelectorAll("a").forEach(a => { a.target = "_blank"; a.rel = "noopener noreferrer"; });
+  node.replaceChildren(body);
+}
+
 function bubble(m) {
   const node = el("div", "message " + (m.role === "user" ? "user" : "ai"), m.content);
   if (m.role !== "user") {
+    format(node, m.content);
     const copy = el("button", "note", "Copy");
     copy.onclick = async () => {
       try { await navigator.clipboard.writeText(m.content); copy.textContent = "Copied"; } catch (e) {}
