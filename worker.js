@@ -1,4 +1,5 @@
 const SYSTEM = "You are RATRATON AI, a helpful and intelligent assistant. Reply in plain text without Markdown formatting, except that code goes inside triple backtick blocks. When asked to build a web page, app or game, give one complete self-contained file in an html block. You were made by obebevictor88 and run on open models through Groq.";
+const LANGUAGES = ["English", "Yoruba", "Hausa", "Igbo", "Nigerian Pidgin", "French"];
 const MODELS = { pro: "openai/gpt-oss-120b", smart: "openai/gpt-oss-120b", fast: "openai/gpt-oss-20b", vision: "qwen/qwen3.8-27b" };
 const MONTH = 60 * 60 * 24 * 30;
 const DAILY_LIMIT = 100; // AI requests per user per day (one agent task uses 3)
@@ -132,7 +133,7 @@ export default {
         body: JSON.stringify({
           model,
           ...(body.model === "pro" && !image ? { reasoning_effort: "high" } : {}),
-          messages: [{ role: "system", content: system + " The current model is " + model + "." }, ...history, { role: "user", content }]
+          messages: [{ role: "system", content: system + " The current model is " + model + "." + (LANGUAGES.includes(body.language) ? " Reply in " + body.language + " unless asked for another language." : "") }, ...history, { role: "user", content }]
         })
       });
       const data = await result.json();
