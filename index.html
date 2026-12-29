@@ -1848,8 +1848,11 @@ function bubble(m) {
     node.append(save1);
     const text = node.querySelector(".md");
     const kinds = [["📄 PDF", savePdf], ["📝 Word", saveWord]];
+    // Short chat replies don't need file buttons
+    const short = m.content.length < 400 && !m.content.includes("```") && !text?.querySelector("table");
+    if (short) save1.remove();
     if (text && text.querySelector("table")) kinds.push(["📊 Excel", saveExcel]);
-    for (const [label, make] of text ? kinds : []) {
+    for (const [label, make] of text && !short ? kinds : []) {
       const button = el("button", "note", label);
       button.onclick = async () => {
         button.textContent = "Making...";
