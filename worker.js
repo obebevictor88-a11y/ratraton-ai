@@ -495,6 +495,39 @@ export default {
           ...(modelKey === "pro" && !image ? { reasoning_effort: "high" } : {})
         };
 
+        // Think twice: write a draft, check it, then send the corrected answer (Smart and Pro)
+        if (wantStream && !image && (modelKey === "smart" || modelKey === "pro")) {
+          return streamResponse((async function* () {
+            const clean = t => (t || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+            const [first] = await callModel(env, payload, false).next().then(r => [r.value]);
+            const draft = clean(first.choices?.[0]?.message?.content);
+            const review = {
+              ...payload,
+              reasoning_effort: "high",
+              messages: [
+                ...payload.messages,
+                { role: "assistant", content: draft },
+                { role: "user", content: "Check your answer above carefully for wrong facts, wrong maths, broken code and missed parts of my question. Reply with only the final, corrected answer (repeat it unchanged if it is already right). Do not mention this check. If you are not sure about something, say so." }
+              ]
+            };
+            let full = "";
+            try {
+              for await (const chunk of callModel(env, review, true)) {
+                const delta = chunk.choices?.[0]?.delta?.content || "";
+                if (delta) {
+                  full += delta;
+                  yield "data: " + JSON.stringify({ delta }) + "\n\n";
+                }
+              }
+            } catch (e) {
+              full = ""; // checking failed, keep the draft
+            }
+            full = clean(full) || draft;
+            if (sources.length) full += "\n\nSources:\n" + sources.join("\n");
+            yield "data: " + JSON.stringify({ done: true, reply: full }) + "\n\n";
+          })());
+        }
+
         if (wantStream) {
           return streamResponse((async function* () {
             try {
@@ -526,7 +559,7 @@ export default {
 
       // ---------- Real tool-using Agent ----------
       const agentMessages = [
-        { role: "system", content: system + "\nYou have tools. Use them when they improve the answer (especially generate_image when the user wants a picture). After tools return results, give the final answer to the user. If an image was generated, include the image URL clearly in your reply using Markdown ![description](url)." },
+        { role: "system", content: system + "\nBefore you give your final answer, check it for mistakes. You have tools. Use them when they improve the answer (especially generate_image when the user wants a picture). After tools return results, give the final answer to the user. If an image was generated, include the image URL clearly in your reply using Markdown ![description](url)." },
         ...history,
         { role: "user", content: message }
       ];
@@ -630,7 +663,7 @@ export class Social {
     const run = (query, ...values) => this.sql.exec(query, ...values).toArray();
     const key = String(id || "").slice(0, 60);
     if (action === "save" && key && Array.isArray(messages)) {
-      const clean = messages.slice(-100).map(m => ({ role: m.role === "user" ? "user" : "assistant", content: String(m.content || "").slice(0, 20000) }));
+      const clean = messages.slice(-100).map(m => ({ role: m.role === "user" ? "user" : "assistant", content: String(m.content || "").slice(0, 20000), at: Number(m.at) || undefined, vote: m.vote === "up" || m.vote === "down" ? m.vote : undefined }));
       while (clean.length > 2 && JSON.stringify(clean).length > 400000) clean.splice(0, 2);
       run("INSERT OR REPLACE INTO chats VALUES (?, ?, ?, ?, ?)", me, key, String(title || "Chat").slice(0, 60), JSON.stringify(clean), Date.now());
       run("DELETE FROM chats WHERE owner = ? AND id NOT IN (SELECT id FROM chats WHERE owner = ? ORDER BY updated DESC LIMIT 30)", me, me);
