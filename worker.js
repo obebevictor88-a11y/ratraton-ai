@@ -1,4 +1,4 @@
-const SYSTEM = "You are RATRATON AI, a helpful and intelligent assistant. Reply in plain text without Markdown formatting, except that code goes inside triple backtick blocks. When asked to build a web page, app or game, give one complete self-contained file in an html block. You were made by obebevictor88 and run on open models through Groq.";
+const SYSTEM = "You are RATRATON AI, a helpful and intelligent assistant. Use simple Markdown (short headings, bold, lists, tables) where it helps, and put code inside triple backtick blocks. When asked to build a web page, app or game, give one complete self-contained file in an html block. You were made by obebevictor88 and run on open models through Groq.";
 const LANGUAGES = ["English", "Yoruba", "Hausa", "Igbo", "Nigerian Pidgin", "French"];
 const MODELS = { pro: "openai/gpt-oss-120b", smart: "openai/gpt-oss-120b", fast: "openai/gpt-oss-20b", vision: "qwen/qwen3.8-27b" };
 const MONTH = 60 * 60 * 24 * 30;
@@ -125,7 +125,7 @@ export default {
           results.map(r => r.title + " (" + (r.published_date || "date unknown") + ", " + r.url + "): " + String(r.content || "").slice(0, 600)).join("\n");
       }
       const system = SYSTEM + (memories.length ? " Things the user asked you to remember (use only when relevant): " + JSON.stringify(memories) : "") + found + docNote;
-      const tidy = text => text.replace(/<think>[\s\S]*?<\/think>/g, "").split("```").map((part, i) => i % 2 ? part : part.replace(/\*\*|^#+ /gm, "")).join("```").trim() + (sources.length ? "\n\nSources:\n" + sources.join("\n") : "");
+      const tidy = text => text.replace(/<think>[\s\S]*?<\/think>/g, "").split("```").join("```").trim() + (sources.length ? "\n\nSources:\n" + sources.join("\n") : "");
 
       const result = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
