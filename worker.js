@@ -89,7 +89,19 @@ const TOOLS = [
 
 async function generateImage(env, prompt, style = "") {
   const fullPrompt = style ? `${prompt}, ${style} style` : prompt;
-  // Prefer Together AI Flux if key exists, else OpenRouter
+  // Free Cloudflare Workers AI first. The picture is saved in KV and shared as a short link.
+  if (env.AI) {
+    try {
+      const out = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt: fullPrompt.slice(0, 2000) });
+      const id = random();
+      const bytes = Uint8Array.from(atob(out.image), c => c.charCodeAt(0));
+      await env.USERS.put("img:" + id, bytes, { expirationTtl: MONTH });
+      return { url: "/img/" + id, provider: "cloudflare-flux" };
+    } catch (e) {
+      if (!env.TOGETHER_API_KEY && !env.OPENROUTER_API_KEY) return { error: "Image generation failed: " + e.message };
+    }
+  }
+  // Backup: Together AI Flux if key exists, else OpenRouter
   if (env.TOGETHER_API_KEY) {
     const res = await fetch("https://api.together.xyz/v1/images/generations", {
       method: "POST",
@@ -311,6 +323,12 @@ async function* callModel(env, payload, stream = false) {
 
 export default {
   async fetch(request, env) {
+    const picture = new URL(request.url).pathname.match(/^\/img\/([a-f0-9]{64})$/);
+    if (request.method === "GET" && picture) {
+      const bytes = await env.USERS.get("img:" + picture[1], "arrayBuffer");
+      if (!bytes) return new Response("Image not found", { status: 404 });
+      return new Response(bytes, { headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=86400" } });
+    }
     if (request.method !== "POST") return env.ASSETS.fetch(request);
     const path = new URL(request.url).pathname;
     try {
