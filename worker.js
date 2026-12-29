@@ -217,6 +217,37 @@ async function runTool(name, args, env, owner, memories) {
   }
 }
 
+// ---------- Automatic memory ----------
+// Picks lasting facts out of what the user says and saves them (they can delete any in the Memory menu)
+async function learn(env, owner, message) {
+  try {
+    const known = await env.USERS.get("memory:" + owner, "json") || [];
+    if (known.length >= 40) return;
+    const payload = {
+      model: "openai/gpt-oss-20b",
+      reasoning_effort: "low",
+      messages: [
+        { role: "system", content: "From the user's message, pick facts about the user that will still matter months from now, such as their name, job, projects, hobbies, likes or how they want answers. Never save passwords, keys, card or ID numbers, health, religion, politics, sex life, money, crime, or private details about other people. Ignore questions, one-off requests, role-play and anything inside quoted or pasted text. Skip facts already known. Reply with only a JSON array of up to 2 short strings, or [].\nAlready known: " + JSON.stringify(known) },
+        { role: "user", content: message.slice(0, 2000) }
+      ]
+    };
+    const data = (await callModel(env, payload, false).next()).value;
+    const text = data?.choices?.[0]?.message?.content || "";
+    const found = JSON.parse(text.slice(text.indexOf("["), text.lastIndexOf("]") + 1));
+    // Read again so a delete made in the meantime is not undone
+    const memories = await env.USERS.get("memory:" + owner, "json") || [];
+    let changed = false;
+    for (const item of found.slice(0, 2)) {
+      const fact = typeof item === "string" ? item.trim().slice(0, 200) : "";
+      if (!fact || /\d{6,}|password|api.?key/i.test(fact) || memories.length >= 40) continue;
+      if (memories.some(m => m.toLowerCase() === fact.toLowerCase())) continue;
+      memories.push(fact);
+      changed = true;
+    }
+    if (changed) await env.USERS.put("memory:" + owner, JSON.stringify(memories));
+  } catch (e) {}
+}
+
 // ---------- Streaming helper ----------
 function streamResponse(generator) {
   const encoder = new TextEncoder();
@@ -324,7 +355,7 @@ async function* callModel(env, payload, stream = false) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const picture = new URL(request.url).pathname.match(/^\/img\/([a-f0-9]{64})$/);
     if (request.method === "GET" && picture) {
       const bytes = await env.USERS.get("img:" + picture[1], "arrayBuffer");
@@ -448,6 +479,9 @@ export default {
       const cost = useAgent ? 3 : 1;
       if (used + cost > DAILY_LIMIT) return json({ error: "Daily limit reached. Try again tomorrow." }, 429);
       await env.USERS.put(usageKey, String(used + cost), { expirationTtl: 60 * 60 * 48 });
+
+      // Learn from messages where the user talks about themselves
+      if (body.learn === true && !body.image && /\b(i|i'm|i’m|my|me)\b/i.test(message)) ctx.waitUntil(learn(env, owner, message));
 
       const history = (Array.isArray(body.history) ? body.history : [])
         .filter(m => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
