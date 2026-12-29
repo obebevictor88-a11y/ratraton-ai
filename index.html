@@ -138,7 +138,7 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
   </details>
   <details class="note"><summary>About and privacy</summary>
     <p>Made by obebevictor88. Upgraded RATRATON: streaming, real tool-using Agent (web search, calculator, memory, image generation), multi-provider fallback (Groq + OpenRouter), stronger models, and 🎨 Generate image. Pro is strongest. Coding is for code. Vision understands photos.</p>
-    <p>Your newest 30 chats are saved on this device and in your account on Cloudflare, so they follow you when you log in. Deleting a chat removes it from your account. Photos, and snapshots from videos, are sent to get a reply and are not saved. Text from attached files is sent with your questions until you remove it, and is not saved. Voice input uses your browser's speech service, which may send the audio to the browser maker. When web search is on, your question is also sent to Tavily. Your messages pass through Cloudflare and Groq to get replies. The account storage keeps your username, a scrambled form of your password, and anything you ask it to remember, and your profile. Friend messages are stored on Cloudflare, are not end-to-end encrypted, and recent ones are shown to the app owner if reported. Don't share secrets here.</p>
+    <p>When Auto memory is on (change it in Settings), lasting facts you mention about yourself are saved to Memory, where you can delete them. Your newest 30 chats are saved on this device and in your account on Cloudflare, so they follow you when you log in. Deleting a chat removes it from your account. Photos, and snapshots from videos, are sent to get a reply and are not saved. Text from attached files is sent with your questions until you remove it, and is not saved. Voice input uses your browser's speech service, which may send the audio to the browser maker. When web search is on, your question is also sent to Tavily. Your messages pass through Cloudflare and Groq to get replies. The account storage keeps your username, a scrambled form of your password, and anything you ask it to remember, and your profile. Friend messages are stored on Cloudflare, are not end-to-end encrypted, and recent ones are shown to the app owner if reported. Don't share secrets here.</p>
   </details>
   <button onclick="openFriends(false)">👥 Friends</button>
   <button id="account" onclick="openSettings()">⚙️ Settings</button>
@@ -173,7 +173,7 @@ async function streamChat(body, onDelta) {
   const response = await fetch("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
-    body: JSON.stringify({ ...body, stream: true, language: pref("language") }),
+    body: JSON.stringify({ ...body, stream: true, language: pref("language"), learn: pref("automemory") !== "off" }),
     signal: controller ? controller.signal : undefined
   });
 
@@ -786,7 +786,8 @@ function setup() {
     choice("🌍 Reply language", "language", [["", "Automatic"], ...["English", "Yoruba", "Hausa", "Igbo", "Nigerian Pidgin", "French"].map(x => [x, x])]),
     choice("🔊 Voice", "voice", [["", "Female"], ["male", "Male"]], () => {
       say("Hi, I am RATRATON.");
-    }));
+    }),
+    choice("🧠 Auto memory", "automemory", [["", "On"], ["off", "Off"]]));
   [section("Memory"), section("Change password")].forEach(d => d && settings.append(d));
   settings.append(help);
   const about = section("About and privacy");
