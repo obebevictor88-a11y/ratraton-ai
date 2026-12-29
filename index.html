@@ -65,7 +65,15 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
 #menu button { text-align:left; padding:11px 12px; }
 #menu .main::after { content:" ✓"; }
 .foot { text-align:center; margin:6px 0 calc(8px + env(safe-area-inset-bottom)); }
-#side { position:fixed; inset:0 auto 0 0; width:82%; max-width:300px; background:var(--side); padding:calc(14px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:8px; z-index:2; box-shadow:0 0 0 100vmax #0007; }
+#side { position:fixed; inset:0 auto 0 0; width:88%; max-width:340px; background:var(--side); padding:calc(18px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:4px; z-index:2; box-shadow:0 0 0 100vmax #0007; border-radius:0 28px 28px 0; }
+#side h2 { font:700 32px/1.2 Georgia,serif; margin:0 12px 18px; }
+#side h3 { font-size:15px; color:var(--dim); margin:8px 12px 4px; }
+#side > button { text-align:left; padding:12px; flex-shrink:0; }
+#list .row button { padding:12px; }
+#list .row button:last-child:not(:first-child) { color:var(--dim); }
+.dock { display:flex; justify-content:space-between; padding:10px 8px 0; }
+.dock button { width:54px; height:54px; padding:0; border-radius:50%; font-size:24px; display:flex; align-items:center; justify-content:center; background:var(--mine); }
+.dock button.main { background:var(--accent); }
 #list { flex:1; overflow-y:auto; min-height:80px; }
 #side details { max-height:45%; overflow-y:auto; flex-shrink:0; }
 .row { display:flex; border-radius:10px; }
@@ -161,8 +169,8 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
 </div>
 
 <nav id="side" hidden>
-  <button onclick="$('side').hidden=true">✕ Close</button>
-  <button class="main" onclick="newChat()">New chat</button>
+  <h2>RATRATON</h2>
+  <h3>Recents</h3>
   <div id="list"></div>
   <details class="note"><summary>Make video</summary>
     <input id="topic" placeholder="Topic, e.g. why we blink" style="width:100%">
@@ -183,9 +191,13 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
     <p>Made by obebevictor88. Upgraded RATRATON: streaming, real tool-using Agent (web search, calculator, memory, image generation), multi-provider fallback (Groq + OpenRouter), stronger models, and 🎨 Generate image. Pro is strongest. Coding is for code. Vision understands photos.</p>
     <p>When Auto memory is on (change it in Settings), lasting facts you mention about yourself are saved to Memory, where you can delete them. Your newest 30 chats are saved on this device and in your account on Cloudflare, so they follow you when you log in. Deleting a chat removes it from your account. Photos, and snapshots from videos, are sent to get a reply and are not saved. Text from attached files is sent with your questions until you remove it, and is not saved. Voice input uses your browser's speech service, which may send the audio to the browser maker. When web search is on, your question is also sent to Tavily. Your messages pass through Cloudflare and Groq to get replies. The account storage keeps your username, a scrambled form of your password, and anything you ask it to remember, and your profile. Friend messages are stored on Cloudflare, are not end-to-end encrypted, and recent ones are shown to the app owner if reported. Don't share secrets here.</p>
   </details>
+  <h3>More</h3>
   <button onclick="openFriends(false)">👥 Friends</button>
-  <button id="account" onclick="openSettings()">⚙️ Settings</button>
   <button id="logoutButton" onclick="logout()">Log out</button>
+  <div class="dock">
+    <button id="account" aria-label="Settings" onclick="openSettings()">⚙︎</button>
+    <button class="main" aria-label="New chat" onclick="newChat()">✎</button>
+  </div>
 </nav>
 
 <script>
@@ -1233,6 +1245,15 @@ async function pull() {
   } catch (e) {}
 }
 
+let allChats = false;
+// Tap outside the sidebar to close it
+document.addEventListener("click", e => {
+  if ($("side").hidden || $("side").contains(e.target)) return;
+  e.stopPropagation();
+  e.preventDefault();
+  $("side").hidden = true;
+}, true);
+
 function draw() {
   $("chat").textContent = "";
   if (!current) $("chat").append(el("div", "hello", "✦ How can I help, " + username + "?"));
@@ -1248,15 +1269,15 @@ function draw() {
   });
   $("chat").scrollTop = $("chat").scrollHeight;
   $("list").textContent = "";
-  chats.forEach(c => {
+  (allChats ? chats : chats.slice(0, 10)).forEach(c => {
     const row = el("div", c === current ? "row on" : "row", "");
     const open = el("button", "", c.title);
     open.onclick = () => { if (busy) return; current = c; $("side").hidden = true; draw(); };
-    const del = el("button", "", "🗑");
+    const del = el("button", "", "⋯");
     del.setAttribute("aria-label", "Delete chat");
     del.onclick = () => {
       if (busy) return;
-      if (del.textContent === "🗑") { del.textContent = "Delete?"; return; }
+      if (del.textContent === "⋯") { del.textContent = "Delete?"; return; }
       chats = chats.filter(x => x !== c);
       if (c.id) save("gone:" + username, JSON.stringify([...gone(), c.id]));
       if (current === c) current = null;
@@ -1266,6 +1287,11 @@ function draw() {
     row.append(open, del);
     $("list").append(row);
   });
+  if (!allChats && chats.length > 10) {
+    const more = el("button", "note", "View all ›");
+    more.onclick = () => { allChats = true; draw(); };
+    $("list").append(more);
+  }
 }
 
 function showChat() {
