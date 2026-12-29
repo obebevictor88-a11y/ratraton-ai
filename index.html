@@ -338,6 +338,14 @@ header>button[aria-label="Chat history"]{visibility:hidden}
   <p id="authError" class="note"></p>
   <button class="main" onclick="enter('login')">Log in</button>
   <button onclick="enter('register')">Register</button>
+  <button onclick="$('forgot').hidden=!$('forgot').hidden">Forgot password?</button>
+  <div id="forgot" hidden>
+    <p class="note">Type your username above, then your recovery code and a new password.</p>
+    <input id="recCode" placeholder="Recovery code" autocapitalize="none" autocomplete="off">
+    <input id="recPass" type="password" placeholder="New password (8 or more characters)" autocomplete="new-password">
+    <button class="main" onclick="recover()">Set new password</button>
+  </div>
+  <p class="note"><a href="/privacy.html">Privacy and terms</a></p>
   <p class="note">It can reply in English, Yoruba, Hausa, Igbo, Nigerian Pidgin or French.</p>
 </div>
 
@@ -396,6 +404,7 @@ header>button[aria-label="Chat history"]{visibility:hidden}
     <input id="oldPass" type="password" placeholder="Current password" style="width:100%">
     <input id="newPass" type="password" placeholder="New password (8 or more)" style="width:100%">
     <button class="main" onclick="changePassword()">Save</button>
+    <button onclick="getRecovery()">Get a recovery code (type current password first)</button>
     <p id="passNote"></p>
   </details>
   <details class="note" ontoggle="if (this.open) loadMemory()"><summary>Memory</summary>
@@ -862,6 +871,39 @@ async function runAgent(task, history, note) {
     }
   );
   return result;
+}
+
+async function getRecovery() {
+  const password = $("oldPass").value;
+  if (!password) return $("passNote").textContent = "Type your current password first.";
+  $("passNote").textContent = "Please wait...";
+  try {
+    const { data } = await api("recovery", { oldKey: await scramble(username, password) });
+    $("passNote").textContent = data.code ? "Write this down now, it is shown only once: " + data.code : data.error;
+  } catch (e) {
+    $("passNote").textContent = "Connection error. Try again.";
+  }
+}
+
+async function recover() {
+  const name = $("username").value.trim().toLowerCase(), password = $("recPass").value, say = t => $("authError").textContent = t;
+  if (!name || !$("recCode").value.trim() || password.length < 8) return say("Enter your username, recovery code and a new password of 8 or more characters.");
+  say("Please wait...");
+  try {
+    const { data } = await api("recover", { username: name, code: $("recCode").value, newKey: await scramble(name, password) });
+    if (!data.token) return say(data.error);
+    token = data.token;
+    username = data.username;
+    save("token", token);
+    save("username", username);
+    $("recCode").value = $("recPass").value = "";
+    $("forgot").hidden = true;
+    say("");
+    showChat();
+    alert("Password changed. Your old recovery code no longer works, so get a new one in Settings.");
+  } catch (e) {
+    say("Connection error. Please try again.");
+  }
 }
 
 async function changePassword() {
