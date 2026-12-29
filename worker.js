@@ -535,6 +535,8 @@ export default {
       let system = SYSTEM;
       if (memories.length) system += "\n\nThings the user asked you to remember (use only when relevant):\n" + JSON.stringify(memories);
       system += docNote;
+      const project = typeof body.project === "string" ? body.project.trim().slice(0, 1500) : "";
+      if (project) system += "\n\nThe user set these instructions for this project. Follow them unless they conflict with your other rules:\n" + project;
       if (LANGUAGES.includes(body.language)) system += "\nReply in " + body.language + " unless asked for another language.";
 
       // ---------- Non-agent path ----------
