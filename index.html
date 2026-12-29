@@ -94,6 +94,7 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
     <div id="menu" hidden>
       <button onclick="$('menu').hidden=true; $('photo').click()">📎 Add photo or file</button>
       <button id="web" aria-pressed="false" onclick="toggleWeb()">🌐 Web search</button>
+      <button onclick="openImageGen()">🎨 Generate image</button>
       <button onclick="openVideo()">🎬 Make video</button>
       <button id="agent" aria-pressed="false" onclick="toggleAgent()">🧠 Agent mode</button>
     </div>
@@ -136,7 +137,7 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
     <div id="memory"></div>
   </details>
   <details class="note"><summary>About and privacy</summary>
-    <p>Made by obebevictor88. Upgraded RATRATON: streaming replies, real tool-using Agent (web search, calculator, memory), stronger models. Pro uses the largest reasoning model. Fast is for quick answers. Coding is optimised for code. Vision understands photos. All run through Groq.</p>
+    <p>Made by obebevictor88. Upgraded RATRATON: streaming, real tool-using Agent (web search, calculator, memory, image generation), multi-provider fallback (Groq + OpenRouter), stronger models, and 🎨 Generate image. Pro is strongest. Coding is for code. Vision understands photos.</p>
     <p>Your newest 30 chats are saved on this device and in your account on Cloudflare, so they follow you when you log in. Deleting a chat removes it from your account. Photos, and snapshots from videos, are sent to get a reply and are not saved. Text from attached files is sent with your questions until you remove it, and is not saved. Voice input uses your browser's speech service, which may send the audio to the browser maker. When web search is on, your question is also sent to Tavily. Your messages pass through Cloudflare and Groq to get replies. The account storage keeps your username, a scrambled form of your password, and anything you ask it to remember, and your profile. Friend messages are stored on Cloudflare, are not end-to-end encrypted, and recent ones are shown to the app owner if reported. Don't share secrets here.</p>
   </details>
   <button onclick="openFriends(false)">👥 Friends</button>
@@ -720,12 +721,59 @@ function openVideo() {
   $("videoSheet").hidden = false;
 }
 
-// Turns the AI's Markdown into clean text, removing anything unsafe
+function openImageGen() {
+  $("menu").hidden = true;
+  const prompt = window.prompt("Describe the image you want to generate:");
+  if (!prompt || !prompt.trim()) return;
+  makeImage(prompt.trim());
+}
+
+async function makeImage(prompt) {
+  if (busy) return;
+  busy = true;
+  controller = new AbortController();
+  setSending(true);
+  if (!current) $("chat").textContent = "";
+  $("chat").append(el("div", "message user", "🎨 " + prompt));
+  const reply = el("div", "message ai", "🎨 Generating image...");
+  $("chat").append(reply);
+  $("chat").scrollTop = $("chat").scrollHeight;
+  try {
+    const { status, data } = await api("image", { prompt });
+    if (status === 401) showLogin(data.error);
+    if (data.url) {
+      const md = "![Generated image](" + data.url + ")\n\n*" + prompt + "*";
+      if (!current) { current = { title: "Image: " + prompt.slice(0, 30), messages: [] }; chats.unshift(current); }
+      current.messages.push({ role: "user", content: "🎨 " + prompt }, { role: "assistant", content: md });
+      current.messages = current.messages.slice(-100);
+      store();
+      draw();
+    } else {
+      reply.textContent = data.error || "Could not generate image. Add TOGETHER_API_KEY or OPENROUTER_API_KEY.";
+    }
+  } catch (e) {
+    reply.textContent = e.name === "AbortError" ? "Stopped." : "Connection error.";
+  }
+  busy = false;
+  controller = null;
+  setSending(false);
+}
+
+// Turns the AI's Markdown into clean text, removing anything unsafe (images allowed for generation)
 function format(node, text) {
   if (!window.marked || !window.DOMPurify) return;
   const body = el("div", "md", "");
-  body.innerHTML = DOMPurify.sanitize(marked.parse(text, { breaks: true }), { FORBID_TAGS: ["img", "style", "form", "input", "button"], FORBID_ATTR: ["style", "class", "id"] });
+  body.innerHTML = DOMPurify.sanitize(marked.parse(text, { breaks: true }), {
+    ALLOWED_TAGS: ["p", "br", "strong", "em", "b", "i", "ul", "ol", "li", "h1", "h2", "h3", "h4", "code", "pre", "blockquote", "a", "table", "thead", "tbody", "tr", "th", "td", "img", "hr"],
+    ALLOWED_ATTR: ["href", "target", "rel", "src", "alt", "title"],
+    ALLOW_DATA_ATTR: false
+  });
   body.querySelectorAll("a").forEach(a => { a.target = "_blank"; a.rel = "noopener noreferrer"; });
+  body.querySelectorAll("img").forEach(img => {
+    img.style.maxWidth = "100%";
+    img.style.borderRadius = "12px";
+    img.loading = "lazy";
+  });
   node.replaceChildren(body);
 }
 
