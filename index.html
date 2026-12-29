@@ -235,6 +235,55 @@ header>button[aria-label="Chat history"]{visibility:hidden}
 .fb-profile h3{margin:6px 0 0}
 .fb-cover{height:96px;border-radius:12px}
 .fb-form input,.fb-form select{display:block;width:100%;margin:8px 0}
+
+/* Pages: Projects, Code, Artifacts */
+#app.paged :is(#chat,#picked,.foot,.composer,#model,header .pill){display:none}
+#pageAct{margin-left:auto}
+#page{flex:1;overflow-y:auto;width:100%;max-width:640px;margin:0 auto;padding:8px 18px;display:flex;flex-direction:column}
+#page>*{flex-shrink:0}
+#page h2{margin:8px 0 12px}
+.empty{margin:auto 0;text-align:center;display:flex;flex-direction:column;align-items:center}
+.empty h2{font-size:20px;margin:28px 0 6px!important}
+.empty p{color:var(--dim);max-width:320px;margin:0 0 26px}
+.empty input{width:100%;max-width:320px;margin-bottom:14px;padding:12px 16px;border-radius:14px;border:1px solid var(--line);background:var(--card)}
+.cta{background:var(--text);color:var(--bg);font-weight:700;border-radius:30px;padding:13px 30px}
+.art i{display:flex;align-items:center;justify-content:center;font-style:normal}
+.tiles5{display:flex;gap:14px;justify-content:center}
+.tiles5 i{width:54px;height:54px;border-radius:15px;background:var(--card);color:var(--dim)}
+.tiles5 i:only-child,.tiles5 i:nth-child(3){background:var(--accent);color:#fff}
+.tiles5 i:first-child:not(:only-child),.tiles5 i:last-child:not(:only-child){opacity:.35}
+.float{position:relative;width:300px;height:130px}
+.float i{position:absolute;color:var(--dim);opacity:.45}
+.float i:nth-child(1){left:6px;top:8px}.float i:nth-child(2){left:52px;top:80px}.float i:nth-child(3){left:80px;top:6px}
+.float i:nth-child(4){right:74px;top:0}.float i:nth-child(5){right:6px;top:22px}.float i:nth-child(6){right:40px;top:82px}
+.float .mark{position:absolute;left:112px;top:36px;width:76px;height:76px;border-radius:20px;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center}
+.float .mark svg{width:42px;height:42px}
+.fan{display:flex;align-items:center;justify-content:center;gap:14px;height:190px}
+.fan i{width:80px;height:130px;border-radius:24px;background:var(--card);border:1px solid var(--line);color:var(--dim);transform:rotate(-13deg)}
+.fan i:nth-child(2){width:180px;height:180px;transform:none;color:var(--accent)}
+.fan i:nth-child(2) svg{width:64px;height:64px}
+.fan i:nth-child(3){transform:rotate(13deg)}
+#page .item{display:flex;gap:14px;align-items:center;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:10px}
+.item>span:last-child{min-width:0}
+.item b,.item small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.item small{color:var(--dim)}
+#page .back{align-self:flex-start;padding-left:0;color:var(--accent)}
+/* Comment replies and tags */
+.fb-reply{margin-left:42px}
+.fb-comment .fb-words .note{white-space:normal}
+.fb-bubble{display:inline-block;max-width:100%}
+.fb-bubble>small{display:block}
+.fb-meta{display:flex;align-items:center;gap:4px;padding-left:10px}
+.fb-meta button{padding:2px 8px;font-size:13px;font-weight:700;color:var(--dim)}
+.fb-tag{display:inline;padding:0;color:var(--accent);font-weight:700}
+.fb-replying{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--dim);margin-top:6px}
+.fb-replying button{color:var(--accent);font-weight:700}
+/* Match the reference screens: neutral tab pill, plain dark pages */
+#tabs button.on{background:var(--mine);color:var(--text)}
+#app.paged{background:var(--bg)}
+.tiles5 i:only-child,.tiles5 i:nth-child(3){background:#2a78d6}
+:root[data-theme="dark"]{--bg:#0b0b0b;--side:#141414;--card:#222;--mine:#333;--line:#3a3a3a;--dim:#b4b2ab}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0b0b0b;--side:#141414;--card:#222;--mine:#333;--line:#3a3a3a;--dim:#b4b2ab}}
 </style>
 </head>
 <body>
@@ -282,7 +331,9 @@ header>button[aria-label="Chat history"]{visibility:hidden}
         <option value="vision">Vision</option>
       </select>
     <span class="pill"><button aria-label="Artifacts" onclick="openArtifacts()"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="12" height="14" rx="2"/><path d="M9 3h10a2 2 0 0 1 2 2v10"/></svg></button><button aria-label="More" onclick="openMore()">•••</button></span>
+    <button id="pageAct" aria-label="Create" hidden>＋</button>
   </header>
+  <div id="page" hidden></div>
   <div id="chat"></div>
   <div id="picked" class="note" style="text-align:center" hidden><span id="kind">📷 Photo attached</span> <button onclick="clearPhoto()">Remove</button></div>
   <div class="foot note">RATRATON can make mistakes. Check important facts.</div>
@@ -932,12 +983,14 @@ function openFriends(editing) {
   };
 
   let tab = "feed";
-  const tabs = [["feed", "🏠", "Home"], ["friends", "👥", "Friends"], ["inbox", "💬", "Chats"], ["notes", "🔔", "Alerts"], ["me", "🪪", "Profile"]];
+  const tabs = [["feed", "home", "Home"], ["friends", "friends", "Friends"], ["inbox", "chat", "Chats"], ["notes", "bell", "Alerts"], ["me", "user", "Profile"]];
   function drawNav() {
     const counts = { friends: state.requests.length, inbox: Object.values(state.unread).reduce((a, b) => a + b, 0), notes: state.noteCount };
     nav.replaceChildren(...tabs.map(([key, icon, label]) => {
       const b = button("", () => go(key), key === tab ? "on" : "");
-      b.append(el("span", "", icon), el("small", "", label));
+      const glyph = el("span", "", "");
+      glyph.innerHTML = pageSvg(icon);
+      b.append(glyph, el("small", "", label));
       if (counts[key]) b.append(el("i", "", counts[key] > 99 ? "99+" : counts[key]));
       return b;
     }));
@@ -986,28 +1039,56 @@ function openFriends(editing) {
         return true;
       };
       const list = el("div", "", ""), input = el("input", "", ""), line = el("div", "fb-line", "");
-      input.placeholder = "Write a comment…";
+      let replying = 0;
+      const chip = el("div", "fb-replying", "");
+      chip.hidden = true;
+      const cancel = () => { replying = 0; chip.hidden = true; input.value = ""; };
+      const answer = c => {
+        replying = c.id;
+        chip.replaceChildren(el("span", "", "Replying to " + (c.by.name === username ? "yourself" : title(c.by))), button("Cancel", cancel));
+        chip.hidden = false;
+        input.value = c.by.name === username ? "" : "@" + c.by.name + " ";
+        input.focus();
+      };
+      const tagged = text => {
+        const line = el("div", "", "");
+        text.split(/(@[a-z0-9_]{3,20})/i).forEach((part, i) => {
+          if (!(i % 2)) return line.append(part);
+          line.append(button(part, () => profile(part.slice(1).toLowerCase()), "fb-tag"));
+        });
+        return line;
+      };
+      input.placeholder = "Write a comment… use @ to tag";
       input.maxLength = 500;
       const send = async () => {
         const text = input.value.trim();
         if (!text) return;
         input.value = "";
-        if (!await update({ action: "comment", text })) input.value = text;
+        if (!await update({ action: "comment", text, replyComment: replying })) input.value = text;
       };
       input.onkeydown = e => { if (e.key === "Enter" && !e.isComposing) send(); };
       line.append(input, button("Send", send));
-      p.comments.forEach(c => {
-        const item = el("div", "fb-row fb-comment", ""), bubble = el("div", "fb-bubble", "");
-        bubble.append(el("b", "", title(c.by)), el("div", "", c.text), el("small", "note", ago(c.at)));
-        item.append(face(c.by, 30), bubble);
-        if (mine || c.by.name === username) item.append(button("✕", () => { if (confirm("Delete this comment?")) update({ action: "deleteComment", comment: c.id }); }));
+      const shown = new Set(p.comments.map(c => c.id));
+      const comment = (c, isReply) => {
+        const item = el("div", "fb-row fb-comment" + (isReply ? " fb-reply" : ""), ""), body = el("div", "fb-words", ""), bubble = el("div", "fb-bubble", ""), meta = el("div", "fb-meta", "");
+        bubble.append(el("b", "", title(c.by)));
+        if (c.replyTo) bubble.append(el("small", "note", c.replyTo === username ? "replied to you" : "replied to @" + c.replyTo));
+        bubble.append(tagged(c.text));
+        meta.append(el("small", "note", ago(c.at)), button("Reply", () => answer(c)));
+        if (mine || c.by.name === username) meta.append(button("Delete", () => { if (confirm("Delete this comment and its replies?")) update({ action: "deleteComment", comment: c.id }); }));
+        body.append(bubble, meta);
+        item.append(face(c.by, isReply ? 26 : 32), body);
         list.append(item);
+      };
+      p.comments.filter(c => !c.parent || !shown.has(c.parent)).forEach(c => {
+        comment(c, false);
+        p.comments.filter(r => r.parent === c.id).forEach(r => comment(r, true));
       });
       const bar = el("div", "fb-actions", "");
       const like = button((p.liked ? "❤️ Liked" : "🤍 Like") + (p.likes ? " · " + p.likes : ""), () => update({ action: "like" }), p.liked ? "on" : "");
       like.setAttribute("aria-pressed", p.liked);
       bar.append(like, button("💬 Comment" + (p.comments.length ? " · " + p.comments.length : ""), () => input.focus()));
-      card.append(bar, list, line);
+      card.append(bar, list, chip, line);
     };
     draw();
     return card;
@@ -1223,7 +1304,7 @@ function openFriends(editing) {
     const data = await social({ action: "notes" });
     if (now !== view) return;
     if (!data) return main.replaceChildren(button("Try again", notes, "main"));
-    const words = { like: "liked your post", comment: "commented on your post", accept: "accepted your friend request" };
+    const words = { like: "liked your post", comment: "commented on your post", reply: "replied to you", tag: "tagged you in a comment", accept: "accepted your friend request" };
     main.replaceChildren(...data.notes.map(n => {
       const row = person(n.by, words[n.kind] + " · " + ago(n.at));
       row.classList.add("fb-open");
@@ -1701,6 +1782,9 @@ async function pull() {
 }
 
 let allChats = false;
+// Picking a chat in the sidebar leaves the Projects, Code or Artifacts page
+document.addEventListener("click", e => { if (!busy && e.target.closest("#list .row")) leavePage(); }, true);
+
 // Tap outside the sidebar to close it
 document.addEventListener("click", e => {
   if ($("side").hidden || $("side").contains(e.target)) return;
@@ -1721,10 +1805,10 @@ function tab(button, run) {
   run();
 }
 function chatTab() {
+  leavePage();
   try { $("model").value = localStorage.getItem("model") || "smart"; } catch (e) {}
   draw();
 }
-function codeTab() { newChat(); $("model").value = "coding"; $("question").focus(); }
 
 function openSheet(title) {
   const back = el("div", "sheet", ""), panel = el("div", "panel", "");
@@ -1743,42 +1827,129 @@ const showChatItem = c => { if (busy) return; current = c; draw(); };
 // Projects are kept on this device
 const projects = () => { try { return JSON.parse(localStorage.getItem("projects:" + username)) || {}; } catch (e) { return {}; } };
 
+const PAGE_ICONS = {
+  home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", friends: "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 20c0-4 3-6 7-6s7 2 7 6M17 11a3 3 0 1 0-2-5M18 14c3 .5 4 2.500 4 5",
+  chat: "M21 12a9 8 0 0 1-13 7l-5 1 1.500-4A8 8 0 1 1 21 12z", bell: "M6 16V10a6 6 0 0 1 12 0v6l2 2H4zM10 21h4",
+  user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-5 4-6 8-6s8 1 8 6", box: "M4 10h16v10H4zM6 7h12M8 4h8", cal: "M4 6h16v14H4zM4 11h16M8 3v5M16 3v5",
+  pen: "M4 16c3-8 6-9 6-5s-3 8 0 8 4-9 7-9 0 7 3 6", cap: "M2 9l10-5 10 5-10 5zM6 12v5c3 3 9 3 12 0v-5", code: "M8 7l-5 5 5 5M16 7l5 5-5 5M14 5l-4 14",
+  term: "M5 7l5 5-5 5M12 18h7", phone: "M7 3h10v18H7zM11 6h2", doc: "M6 3h9l4 4v14H6zM9 12h7M9 16h7", slides: "M3 4h18v12H3zM12 16v4M8 21h8"
+};
+function pageSvg(name) {
+  return '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' + PAGE_ICONS[name] + '"/></svg>';
+}
+const art = (cls, names) => {
+  const box = el("div", "art " + cls, "");
+  box.innerHTML = names.map(n => "<i>" + pageSvg(n) + "</i>").join("");
+  return box;
+};
+
+function leavePage() {
+  if ($("page").hidden) return;
+  $("page").hidden = true;
+  $("app").classList.remove("paged");
+  $("pageAct").hidden = true;
+  document.querySelectorAll("#tabs button").forEach((b, i) => b.classList.toggle("on", !i));
+}
+function showPage(act) {
+  const page = $("page");
+  page.replaceChildren();
+  page.hidden = false;
+  $("app").classList.add("paged");
+  $("menu").hidden = true;
+  $("pageAct").hidden = !act;
+  $("pageAct").onclick = act;
+  return page;
+}
+function empty(page, picture, heading, words, label, run) {
+  const box = el("div", "empty", ""), go = el("button", "cta", label);
+  go.onclick = run;
+  box.append(picture, el("h2", "", heading), el("p", "", words), go);
+  page.append(box);
+  return box;
+}
+function row(page, icon, name, sub, run) {
+  const b = el("button", "item", ""), glyph = el("span", "", ""), words = el("span", "", "");
+  glyph.innerHTML = pageSvg(icon);
+  words.append(el("b", "", name), el("small", "", sub));
+  b.append(glyph, words);
+  b.onclick = run;
+  page.append(b);
+}
+const openChat = c => { if (busy) return; leavePage(); showChatItem(c); };
+const projectNames = map => {
+  let saved = [];
+  try { saved = JSON.parse(localStorage.getItem("projectNames:" + username)) || []; } catch (e) {}
+  return [...new Set([...saved, ...Object.values(map)])];
+};
+
+function newProject() {
+  const page = showPage(null), input = el("input", "", "");
+  input.placeholder = "Project name";
+  input.maxLength = 40;
+  const create = () => {
+    const name = input.value.trim();
+    if (!name) return input.focus();
+    save("projectNames:" + username, JSON.stringify([...new Set([...projectNames(projects()), name])]));
+    openProject(name);
+  };
+  input.onkeydown = e => { if (e.key === "Enter" && !e.isComposing) create(); };
+  const box = empty(page, art("tiles5", ["box"]), "New project", "Give your project a short name.", "Create", create);
+  box.insertBefore(input, box.lastChild);
+  input.focus();
+}
+function openProject(name) {
+  const page = showPage(null), map = projects();
+  const back = el("button", "back", "‹ Projects");
+  back.onclick = openProjects;
+  page.append(back, el("h2", "", name));
+  const inside = chats.filter(c => map[c.id] === name), outside = chats.filter(c => map[c.id] !== name);
+  inside.forEach(c => row(page, "chat", c.title, "Open chat", () => openChat(c)));
+  if (!inside.length) page.append(el("p", "note", "No chats in this project yet."));
+  if (outside.length) page.append(el("h3", "", "Add a chat"));
+  outside.forEach(c => row(page, "box", c.title, "Tap to add", () => {
+    c.id = c.id || Date.now().toString(36) + Math.random().toString(36).slice(2);
+    map[c.id] = name;
+    save("projects:" + username, JSON.stringify(map));
+    store();
+    openProject(name);
+  }));
+}
 function openProjects() {
-  const sheet = openSheet("Projects"), map = projects();
-  if (current) {
-    const input = el("input", "", "");
-    input.placeholder = "Project name";
-    sheet.panel.append(input);
-    sheet.add("＋ Add this chat to the project", () => {
-      const name = input.value.trim();
-      if (!name) return;
-      current.id = current.id || Date.now().toString(36) + Math.random().toString(36).slice(2);
-      map[current.id] = name;
-      save("projects:" + username, JSON.stringify(map));
-      store();
-      openProjects();
-    });
-  }
-  [...new Set(Object.values(map))].forEach(name => {
-    const list = chats.filter(c => map[c.id] === name);
-    if (!list.length) return;
-    sheet.panel.append(el("h3", "", "📁 " + name));
-    list.forEach(c => sheet.add(c.title, () => showChatItem(c)));
+  const page = showPage(newProject), map = projects(), names = projectNames(map);
+  if (!names.length) return empty(page, art("tiles5", ["cal", "home", "box", "pen", "cap"]), "Create your first project", "Projects keep chats on one topic or piece of work together.", "Create a project", newProject);
+  page.append(el("h2", "", "Projects"));
+  names.forEach(name => {
+    const n = chats.filter(c => map[c.id] === name).length;
+    row(page, "box", name, n + (n === 1 ? " chat" : " chats"), () => openProject(name));
   });
-  if (!current) sheet.panel.append(el("p", "note", "Open a chat first to add it to a project."));
+}
+
+function startPrompt(text, model) {
+  if (busy) return;
+  leavePage();
+  newChat();
+  if (model) $("model").value = model;
+  $("question").value = text;
+  grow();
+  $("question").focus();
+}
+function codeTab() {
+  const start = () => startPrompt("", "coding"), page = showPage(start);
+  empty(page, art("float", ["code", "code", "friends", "term", "term", "phone"]), "Build with RATRATON Code", "Add features, fix bugs and get code explained. Paste your code or attach a file to begin.", "Start coding", start);
+  const centre = el("span", "mark", "");
+  centre.innerHTML = pageSvg("term");
+  page.querySelector(".art").append(centre);
 }
 
 function openArtifacts() {
-  const sheet = openSheet("Artifacts");
-  let found = 0;
+  const make = () => startPrompt("Make me a ", ""), page = showPage(make), found = [];
   chats.forEach(c => c.messages.forEach(m => {
     if (m.role !== "assistant") return;
-    for (const match of m.content.matchAll(/```(\w*)\n([\s\S]*?)```/g)) {
-      found++;
-      sheet.add("</> " + (match[1] || "code") + " · " + c.title, () => showChatItem(c));
-    }
+    for (const match of m.content.matchAll(/```(\w*)\n([\s\S]*?)```/g)) found.push({ c, kind: match[1] || "code", first: match[2].trim().split("\n")[0].slice(0, 60) });
   }));
-  if (!found) sheet.panel.append(el("p", "note", "Code from your chats will show up here."));
+  if (!found.length) return empty(page, art("fan", ["doc", "slides", "code"]), "Create your first artifact", "RATRATON can make documents, presentations, personal tools and more.", "Create an artifact", make);
+  page.append(el("h2", "", "Artifacts"));
+  found.forEach(f => row(page, "code", f.c.title, f.kind + " · " + f.first, () => openChat(f.c)));
 }
 
 function openMore() {
@@ -1803,7 +1974,7 @@ function draw() {
     const ask = text => () => { $("question").value = text; grow(); $("question").focus(); };
     [["🎨", "Make a picture", "Logos, flyers, art", openImageGen],
      ["🎬", "Make a video", "Short captioned slideshow", openVideo],
-     ["💻", "Build an app", "Websites and games", () => { codeTab(); ask("Build me a web page that ")(); }],
+     ["💻", "Build an app", "Websites and games", () => { newChat(); $("model").value = "coding"; ask("Build me a web page that ")(); }],
      ["📷", "Ask about a photo", "Homework, items, text", () => $("photo").click()],
      ["📚", "Study with me", "Clear steps and quizzes", ask("Teach me step by step, then quiz me on ")],
      ["📄", "Write my CV", "Download as PDF or Word", ask("Write a professional CV for me. Ask me what you need first.")]
@@ -1882,6 +2053,7 @@ function showLogin(message) {
 
 function newChat() {
   if (busy) return;
+  leavePage();
   current = null;
   clearPhoto();
   $("side").hidden = true;
