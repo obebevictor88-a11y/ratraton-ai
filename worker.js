@@ -381,6 +381,22 @@ export default {
       if (!bytes) return new Response("Image not found", { status: 404 });
       return new Response(bytes, { headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=86400" } });
     }
+    // Shared pages are written by users, so they run walled off: no access to the app, no network, no forms
+    const shared = new URL(request.url).pathname.match(/^\/p\/([a-f0-9]{32})$/);
+    if (shared && request.method === "GET") {
+      const saved = await env.USERS.get("page:" + shared[1], "json");
+      if (!saved) return new Response("This page no longer exists.", { status: 404 });
+      const notice = '<div style="font:13px system-ui;background:#1b1230;color:#fff;padding:6px 10px;text-align:center">Made by a RATRATON user. Never type passwords or bank details here.</div>';
+      return new Response("<!doctype html>" + notice + saved.html.replace(/^\s*<!doctype html>/i, ""), {
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Content-Security-Policy": "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data:; font-src data:; form-action 'none'",
+          "X-Content-Type-Options": "nosniff",
+          "Referrer-Policy": "no-referrer",
+          "X-Robots-Tag": "noindex"
+        }
+      });
+    }
     if (request.method !== "POST") return env.ASSETS.fetch(request);
     const path = new URL(request.url).pathname;
     try {
@@ -437,6 +453,23 @@ export default {
         const code = random().slice(0, 20);
         await env.USERS.put("user:" + owner, JSON.stringify({ ...user, recovery: await sha(user.salt + code) }));
         return json({ code: code.match(/.{4}/g).join("-") });
+      }
+      if (path === "/api/publish") {
+        if (!(await env.AUTH_LIMIT.limit({ key: ip })).success) return tooFast();
+        if (/^[a-f0-9]{32}$/.test(body.remove)) {
+          const saved = await env.USERS.get("page:" + body.remove, "json");
+          if (saved && saved.owner === owner) await env.USERS.delete("page:" + body.remove);
+          return json({ ok: true });
+        }
+        const html = String(body.html || "");
+        if (!html.trim() || html.length > 200000) return json({ error: "That page is empty or too big to share." }, 400);
+        const count = "shares:" + owner + ":" + new Date().toISOString().slice(0, 10);
+        const used = Number(await env.USERS.get(count)) || 0;
+        if (used >= 10) return json({ error: "You can make 10 links a day. Try again tomorrow." }, 429);
+        await env.USERS.put(count, String(used + 1), { expirationTtl: 172800 });
+        const id = random().replace(/[^a-f0-9]/g, "").slice(0, 32);
+        await env.USERS.put("page:" + id, JSON.stringify({ owner, html }), { expirationTtl: 60 * 60 * 24 * 90 });
+        return json({ id });
       }
       if (path === "/api/password") {
         if (!(await env.AUTH_LIMIT.limit({ key: ip })).success) return tooFast();
