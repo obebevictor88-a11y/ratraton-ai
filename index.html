@@ -526,7 +526,9 @@ function openFriends(editing) {
     const input = el("input", "", "");
     input.placeholder = "Friend's username";
     input.autocapitalize = "none";
-    main.replaceChildren(el("h3", "", "Friends"), input, button("Send request", () => home({ action: "add", name: input.value }), "main"));
+    const mineButton = button("🪪 Create profile", () => profile(username), "main");
+    social({ action: "profile" }).then(d => { if (d && d.profile.display) mineButton.textContent = d.profile.emoji + " Edit profile"; });
+    main.replaceChildren(mineButton, el("h3", "", "Friends"), input, button("Send request", () => home({ action: "add", name: input.value }), "main"));
     data.requests.forEach(n => row(n + " wants to be friends", button("Profile", () => profile(n)), button("Accept", () => home({ action: "accept", name: n })), button("Ignore", () => home({ action: "remove", name: n }))));
     data.friends.forEach(n => row(data.unread[n] ? n + " (" + data.unread[n] + " new)" : n, button("Profile", () => profile(n)), button("Message", () => chat(n), "main")));
     showUnread(data);
@@ -563,7 +565,7 @@ function openFriends(editing) {
     const line = el("div", "", "");
     line.style.cssText = "display:flex;gap:6px";
     line.append(input, button("Send", send, "main"));
-    top.replaceChildren(button("← Back", () => { line.remove(); home(); }), el("b", "", name),
+    top.replaceChildren(button("← Back", () => { line.remove(); home(); }), button(name, () => { line.remove(); profile(name); }),
       button("Block", () => { if (confirm("Block " + name + "?")) { line.remove(); home({ action: "block", name }); } }),
       button("Report", () => { const reason = prompt("What happened?"); if (reason) { line.remove(); home({ action: "report", name, reason }); } }));
     main.replaceChildren(log);
