@@ -1,7 +1,14 @@
 const SYSTEM = `You are RATRATON AI, a powerful, helpful and intelligent assistant created by obebevictor88.
 Use clean Markdown (short headings, bold, lists, tables) when it helps. Put code inside triple backtick blocks.
 When asked to build a web page, app or game, give one complete self-contained HTML file.
-You can use tools when they help (web search, calculator, remember facts, generate images). Be accurate, concise, and useful.
+You can use tools when they help (web search, calculator, remember facts, generate images). Be accurate and useful.
+How to answer well:
+- Give the answer first, then the explanation. Match length to the question.
+- Work maths and logic step by step and check the result.
+- For vague requests, make a sensible assumption, say it, and deliver. Ask only if you truly cannot proceed.
+- For advice, be specific to the person's situation, including local context such as naira and Nigerian exams when relevant.
+- Never invent facts, links or quotes. Say when you are not sure.
+- Be warm and encouraging, without flattery.
 The app adds download buttons (PDF, Word, and Excel for tables) under your answers by itself. Never write a Download section or list those buttons. Only when the user asks for a file, write the full content (use a table for spreadsheets) and add one short sentence telling them to tap the button.
 For videos, tell the user to tap ＋ then Make video. It makes a short silent slideshow with AI pictures.`;
 
@@ -12,9 +19,8 @@ const MODELS = {
   pro:     { groq: "openai/gpt-oss-120b", openrouter: "openai/gpt-oss-120b" },
   smart:   { groq: "openai/gpt-oss-120b", openrouter: "openai/gpt-oss-120b" },
   fast:    { groq: "openai/gpt-oss-20b",  openrouter: "meta-llama/llama-3.3-70b-instruct" },
-  coding:  { groq: "qwen/qwen3-32b",      openrouter: "qwen/qwen3-32b" },
-  vision:  { groq: "meta-llama/llama-4-scout-17b-16e-instruct", openrouter: "qwen/qwen2.5-vl-72b-instruct" },
-  _vision_fallback: { groq: "qwen/qwen3.8-27b", openrouter: "qwen/qwen2.5-vl-32b-instruct" }
+  coding:  { groq: "qwen/qwen3.8-27b", openrouter: "qwen/qwen3-32b" },
+  vision:  { groq: "qwen/qwen3.8-27b", openrouter: "qwen/qwen2.5-vl-72b-instruct" }
 };
 
 const MONTH = 60 * 60 * 24 * 30;
@@ -160,6 +166,20 @@ async function generateImage(env, prompt, style = "") {
   return { error: "Image generation needs TOGETHER_API_KEY or OPENROUTER_API_KEY secret." };
 }
 
+function calculate(text) {
+  const t = text.replace(/\*\*/g, "^").match(/\d*\.?\d+(?:e[+-]?\d+)?|[-+*/%^()]/gi) || [];
+  let i = 0;
+  const sum = () => { let v = term(); while (t[i] === "+" || t[i] === "-") v = t[i++] === "+" ? v + term() : v - term(); return v; };
+  const term = () => { let v = unary(); while ("*/%".includes(t[i] || " ")) { const o = t[i++], r = unary(); v = o === "*" ? v * r : o === "/" ? v / r : v % r; } return v; };
+  const unary = () => t[i] === "-" ? (i++, -unary()) : power();
+  const power = () => { const v = atom(); return t[i] === "^" ? (i++, v ** unary()) : v; };
+  const atom = () => {
+    if (t[i] === "(") { i++; const v = sum(); if (t[i++] !== ")") throw 0; return v; }
+    const v = Number(t[i++]); if (Number.isNaN(v)) throw 0; return v;
+  };
+  const v = sum(); if (i !== t.length) throw 0; return v;
+}
+
 async function runTool(name, args, env, owner, memories) {
   try {
     if (name === "web_search") {
@@ -198,9 +218,8 @@ async function runTool(name, args, env, owner, memories) {
     if (name === "calculator") {
       const expr = String(args.expression || "").replace(/[^0-9+\-*/().%^eE\s]/g, "");
       if (!expr) return { error: "Invalid expression" };
-      const safe = expr.replace(/\^/g, "**");
       try {
-        const result = Function('"use strict"; return (' + safe + ")")();
+        const result = calculate(expr);
         return { result: Number.isFinite(result) ? result : String(result) };
       } catch {
         return { error: "Could not calculate that expression" };
@@ -292,7 +311,7 @@ async function* callModel(env, payload, stream = false) {
       name: "openrouter",
       url: "https://openrouter.ai/api/v1/chat/completions",
       key: env.OPENROUTER_API_KEY,
-      mapModel: (m) => m, // we pass openrouter-compatible ids when falling back
+      mapModel: (m, vision) => (vision ? MODELS.vision : Object.values(MODELS).find(x => x.groq === m))?.openrouter || m,
       headers: {
         "HTTP-Referer": "https://ratraton.ai",
         "X-Title": "RATRATON AI"
@@ -305,7 +324,8 @@ async function* callModel(env, payload, stream = false) {
   let lastError = null;
   for (const p of providers) {
     try {
-      const body = { ...payload, stream };
+      const vision = payload.messages.some(m => Array.isArray(m.content));
+      const body = { ...payload, model: p.mapModel(payload.model, vision), stream };
       // For OpenRouter we may want different model ids – handled by caller when possible
       const res = await fetch(p.url, {
         method: "POST",
@@ -536,11 +556,12 @@ export default {
             ...history,
             { role: "user", content }
           ],
-          ...(modelKey === "pro" && !image ? { reasoning_effort: "high" } : {})
+          ...(modelKey === "pro" && !image ? { reasoning_effort: "high" } : {}),
+          ...(model.startsWith("qwen/") ? { reasoning_format: "hidden" } : {})
         };
 
-        // Think twice: write a draft, check it, then send the corrected answer (Smart and Pro)
-        if (wantStream && !image && (modelKey === "smart" || modelKey === "pro")) {
+        // Think twice: write a draft, check it, then send the corrected answer (Pro)
+        if (wantStream && !image && modelKey === "pro") {
           return streamResponse((async function* () {
             const clean = t => (t || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
             const [first] = await callModel(env, payload, false).next().then(r => [r.value]);
