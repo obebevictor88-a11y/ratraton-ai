@@ -408,6 +408,19 @@ export default {
         return newSession(env, username);
       }
 
+      // Forgot password: a saved recovery code sets a new one. Each code works once.
+      if (path === "/api/recover") {
+        if (!(await env.AUTH_LIMIT.limit({ key: ip })).success) return tooFast();
+        const username = String(body.username || "").trim().toLowerCase();
+        const code = String(body.code || "").toLowerCase().replace(/[^a-f0-9]/g, "");
+        if (!/^[a-f0-9]{64}$/.test(body.newKey)) return json({ error: "Please reload the page and try again." }, 400);
+        const user = /^[a-z0-9_]{3,20}$/.test(username) && await env.USERS.get("user:" + username, "json");
+        if (!user || !user.recovery || user.recovery !== await sha(user.salt + code)) return json({ error: "Wrong username or recovery code." }, 401);
+        const salt = random();
+        await env.USERS.put("user:" + username, JSON.stringify({ salt, hash: await sha(salt + body.newKey) }));
+        return newSession(env, username);
+      }
+
       const token = (request.headers.get("Authorization") || "").replace("Bearer ", "");
       const session = "session:" + await sha(token);
       const owner = token && await env.USERS.get(session);
@@ -417,13 +430,21 @@ export default {
         await env.USERS.delete(session);
         return json({ ok: true });
       }
+      if (path === "/api/recovery") {
+        if (!(await env.AUTH_LIMIT.limit({ key: ip })).success) return tooFast();
+        const user = await env.USERS.get("user:" + owner, "json");
+        if (!user || user.hash !== await sha(user.salt + body.oldKey)) return json({ error: "Current password is wrong." }, 403);
+        const code = random().slice(0, 20);
+        await env.USERS.put("user:" + owner, JSON.stringify({ ...user, recovery: await sha(user.salt + code) }));
+        return json({ code: code.match(/.{4}/g).join("-") });
+      }
       if (path === "/api/password") {
         if (!(await env.AUTH_LIMIT.limit({ key: ip })).success) return tooFast();
         const user = await env.USERS.get("user:" + owner, "json");
         const ok = /^[a-f0-9]{64}$/;
         if (!user || !ok.test(body.newKey) || user.hash !== await sha(user.salt + body.oldKey)) return json({ error: "Current password is wrong." }, 403);
         const salt = random();
-        await env.USERS.put("user:" + owner, JSON.stringify({ ...user, salt, hash: await sha(salt + body.newKey) }));
+        await env.USERS.put("user:" + owner, JSON.stringify({ salt, hash: await sha(salt + body.newKey) }));
         return json({ ok: true });
       }
       if (path === "/api/social") {
