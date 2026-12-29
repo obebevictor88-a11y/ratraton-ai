@@ -287,6 +287,12 @@ header>button[aria-label="Chat history"]{visibility:hidden}
 #page .rules{width:100%;padding:12px 14px;border-radius:16px;border:1px solid var(--line);background:var(--card);resize:vertical}
 #page .rules+button{align-self:flex-end;margin:8px 0 16px}
 #page .cta{margin-bottom:8px}
+.viewer{position:fixed;inset:0;z-index:5;background:var(--bg);display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+.viewer iframe{flex:1;border:0;background:#fff}
+.viewer textarea{flex:1;resize:none;border:0;padding:12px;background:var(--card);font:14px/1.5 ui-monospace,monospace;white-space:pre}
+.vbar{display:flex;align-items:center;justify-content:space-around;gap:6px;padding:8px}
+.vbar button.on{background:var(--mine);font-weight:700}
+.vbar .note{margin-left:auto}
 </style>
 </head>
 <body>
@@ -757,17 +763,50 @@ function runCode(code, python) {
 }
 
 // Runs AI-made pages in a locked box that can't read your login
-function preview(code) {
-  const box = el("div", "", "");
-  box.style.cssText = "position:fixed;inset:0;z-index:5;background:var(--bg);display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)";
-  const close = el("button", "", "✕ Close preview");
-  close.onclick = () => box.remove();
-  const frame = document.createElement("iframe");
+// Artifact viewer: run a page, edit it, share it. Edits are kept on this device.
+function preview(original) {
+  const key = "edit:" + username + ":" + [...original].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 0).toString(36) + original.length;
+  let code = original;
+  try { code = localStorage.getItem(key) || original; } catch (e) {}
+  const box = el("div", "viewer", ""), top = el("div", "vbar", ""), bottom = el("div", "vbar", "");
+  const frame = document.createElement("iframe"), editor = el("textarea", "", "");
   frame.setAttribute("sandbox", "allow-scripts");
-  frame.style.cssText = "flex:1;border:0;background:#fff";
-  frame.srcdoc = code;
-  box.append(close, frame);
+  frame.title = "Artifact preview";
+  editor.value = code;
+  editor.spellcheck = false;
+  editor.autocapitalize = "off";
+  editor.setAttribute("autocorrect", "off");
+  editor.setAttribute("aria-label", "Page code");
+  const button = (label, run) => { const b = el("button", "", label); b.onclick = run; return b; };
+  const show = editing => {
+    if (!editing) frame.srcdoc = editor.value;
+    frame.hidden = editing;
+    editor.hidden = !editing;
+    see.classList.toggle("on", !editing);
+    change.classList.toggle("on", editing);
+  };
+  const keepEdit = () => {
+    try {
+      if (editor.value === original) localStorage.removeItem(key);
+      else localStorage.setItem(key, editor.value);
+      note.textContent = "Saved";
+    } catch (e) { note.textContent = "Not saved: phone storage is full"; }
+  };
+  const see = button("Preview", () => show(false)), change = button("Edit", () => show(true)), note = el("small", "note", "");
+  editor.oninput = keepEdit;
+  top.append(button("✕", () => box.remove()), see, change, note);
+  bottom.append(
+    button("Reset", () => { if (confirm("Undo all your edits?")) { editor.value = original; keepEdit(); show(!editor.hidden); } }),
+    button("Download", () => download("ratraton-page.html", editor.value)),
+    button("Share", async () => {
+      const file = new File([editor.value], "ratraton-page.html", { type: "text/html" });
+      if (!navigator.canShare?.({ files: [file] })) return download(file.name, editor.value);
+      try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== "AbortError") download(file.name, editor.value); }
+    })
+  );
+  box.append(top, frame, editor, bottom);
   document.body.append(box);
+  show(false);
 }
 
 async function loadMemory(remove, text) {
@@ -1970,11 +2009,14 @@ function openArtifacts() {
   const make = () => startPrompt("Make me a ", ""), page = showPage(make), found = [];
   chats.forEach(c => c.messages.forEach(m => {
     if (m.role !== "assistant") return;
-    for (const match of m.content.matchAll(/```(\w*)\n([\s\S]*?)```/g)) found.push({ c, kind: match[1] || "code", first: match[2].trim().split("\n")[0].slice(0, 60) });
+    for (const match of m.content.matchAll(/```(\w*)\n([\s\S]*?)```/g)) found.push({ c, code: match[2], kind: match[1] || "code", first: match[2].trim().split("\n")[0].slice(0, 60) });
   }));
   if (!found.length) return empty(page, art("fan", ["doc", "slides", "code"]), "Create your first artifact", "RATRATON can make documents, presentations, personal tools and more.", "Create an artifact", make);
   page.append(el("h2", "", "Artifacts"));
-  found.forEach(f => row(page, "code", f.c.title, f.kind + " · " + f.first, () => openChat(f.c)));
+  found.reverse().forEach(f => {
+    const runs = f.kind.toLowerCase() === "html";
+    row(page, runs ? "slides" : "code", f.c.title, runs ? "Web page · tap to open" : f.kind + " · " + f.first, () => runs ? preview(f.code) : openChat(f.c));
+  });
 }
 
 function openMore() {
