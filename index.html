@@ -783,7 +783,12 @@ function setup() {
   help.innerHTML = "<summary>❓ Help</summary><p class='note'>Tap ＋ for files, web search, agent mode and video. Type \"Remember that ...\" to save a memory. Forgot your password? Ask the app owner.</p>";
   settings.append(name,
     choice("🎨 Appearance", "theme", [["", "Same as phone"], ["light", "Light"], ["dark", "Dark"]], v => document.documentElement.dataset.theme = v),
-    choice("🌍 Reply language", "language", [["", "Automatic"], ...["English", "Yoruba", "Hausa", "Igbo", "Nigerian Pidgin", "French"].map(x => [x, x])]));
+    choice("🌍 Reply language", "language", [["", "Automatic"], ...["English", "Yoruba", "Hausa", "Igbo", "Nigerian Pidgin", "French"].map(x => [x, x])]),
+    choice("🔊 Voice", "voice", [["", "Phone default"], ["female", "Female"], ["male", "Male"]], () => {
+      if (!window.speechSynthesis) return;
+      speechSynthesis.cancel();
+      say("Hi, I am RATRATON.");
+    }));
   [section("Memory"), section("Change password")].forEach(d => d && settings.append(d));
   settings.append(help);
   const about = section("About and privacy");
@@ -912,6 +917,29 @@ function ago(at) {
 }
 setInterval(() => document.querySelectorAll("[data-at]").forEach(n => n.textContent = ago(Number(n.dataset.at))), 30000);
 
+// Say maths signs as words when reading aloud
+const spoken = text => text
+  .replace(/\\times|×|(?<=\d)\s*[xX*]\s*(?=\d)|(?<=\d)\s+[xX]\s+(?=\()/g, " times ")
+  .replace(/\\div|÷/g, " divided by ")
+  .replace(/=/g, " equals ");
+
+// Male or female voice. Phones don't say which is which, so match known voice names.
+const VOICE_NAMES = {
+  female: /samantha|karen|moira|tessa|serena|victoria|zira|female|ezinne|aria|jenny|sonia/i,
+  male: /daniel|aaron|arthur|gordon|rishi|alex\b|fred|david|\bmale|abeo|guy|ryan/i
+};
+if (window.speechSynthesis) speechSynthesis.getVoices(); // makes the phone load its voices
+
+function say(text) {
+  const words = new SpeechSynthesisUtterance(text), want = pref("voice");
+  if (want) {
+    const voice = speechSynthesis.getVoices().find(v => v.lang.startsWith("en") && VOICE_NAMES[want].test(v.name));
+    if (voice) { words.voice = voice; words.lang = voice.lang; }
+    else words.pitch = want === "male" ? 0.6 : 1.3; // no matching voice on this phone
+  }
+  speechSynthesis.speak(words);
+}
+
 function actions(m, node) {
   const row = el("div", "acts", "");
   row.style.cssText = "display:flex;align-items:center;flex-wrap:wrap;margin-top:6px";
@@ -927,7 +955,7 @@ function actions(m, node) {
     if (speechSynthesis.speaking) return speechSynthesis.cancel();
     const text = (node.querySelector(".md") || node).cloneNode(true);
     text.querySelectorAll("pre,button,.acts").forEach(x => x.remove());
-    speechSynthesis.speak(new SpeechSynthesisUtterance(text.textContent.slice(0, 4000)));
+    say(spoken(text.textContent).slice(0, 4000));
   });
   const votes = ["up", "down"].map(v => iconButton(v, v === "up" ? "Good answer" : "Bad answer", () => {
     m.vote = m.vote === v ? undefined : v;
