@@ -389,6 +389,16 @@ export default {
         return room.fetch("https://social/chats", { method: "POST", body: JSON.stringify({ ...body, me: owner }) });
       }
 
+      // Natural voice for "read aloud" (Cloudflare Workers AI, Deepgram Aura)
+      if (path === "/api/speak") {
+        if (!(await env.SOCIAL_LIMIT.limit({ key: "speak:" + owner })).success) return tooFast();
+        const text = String(body.text || "").trim().slice(0, 1500);
+        if (!env.AI || !text) return json({ error: "Voice is not available" }, 400);
+        const sound = await env.AI.run("@cf/deepgram/aura-1", { text, speaker: body.voice === "male" ? "orion" : "asteria", encoding: "mp3" }, { returnRawResponse: true });
+        if (!sound.ok) return json({ error: "Voice is busy or today's free limit is used up" }, 502);
+        return new Response(sound.body, { headers: { "Content-Type": "audio/mpeg" } });
+      }
+
       const memoryKey = "memory:" + owner;
       let memories = await env.USERS.get(memoryKey, "json") || [];
       if (path === "/api/memory") {
