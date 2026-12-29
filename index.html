@@ -40,7 +40,7 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
 .foot { text-align:center; margin:6px 0 calc(8px + env(safe-area-inset-bottom)); }
 #side { position:fixed; inset:0 auto 0 0; width:82%; max-width:300px; background:var(--side); padding:calc(14px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:8px; z-index:2; box-shadow:0 0 0 100vmax #0007; }
 #list { flex:1; overflow-y:auto; min-height:80px; }
-#side details { max-height:35%; overflow-y:auto; flex-shrink:0; }
+#side details { max-height:45%; overflow-y:auto; flex-shrink:0; }
 .row { display:flex; border-radius:10px; }
 .row.on { background:var(--mine); }
 .row button:first-child { flex:1; text-align:left; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
@@ -94,6 +94,17 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
   <button onclick="$('side').hidden=true">✕ Close</button>
   <button class="main" onclick="newChat()">New chat</button>
   <div id="list"></div>
+  <details class="note"><summary>Make video</summary>
+    <input id="topic" placeholder="Topic, e.g. why we blink" style="width:100%">
+    <button class="main" onclick="makeVideo()">🎬 Create</button>
+    <p id="videoNote"></p>
+  </details>
+  <details class="note"><summary>Change password</summary>
+    <input id="oldPass" type="password" placeholder="Current password" style="width:100%">
+    <input id="newPass" type="password" placeholder="New password (8 or more)" style="width:100%">
+    <button class="main" onclick="changePassword()">Save</button>
+    <p id="passNote"></p>
+  </details>
   <details class="note" ontoggle="if (this.open) loadMemory()"><summary>Memory</summary>
     <p>Type "Remember that ..." in a chat to save something.</p>
     <div id="memory"></div>
@@ -358,6 +369,100 @@ async function runAgent(task, history, note) {
     if (e.name === "AbortError") throw e;
     return draft;
   }
+}
+
+async function changePassword() {
+  const oldPass = $("oldPass").value, newPass = $("newPass").value;
+  if (newPass.length < 8) return $("passNote").textContent = "Use at least 8 characters.";
+  $("passNote").textContent = "Please wait...";
+  try {
+    const { data } = await api("password", { oldKey: await scramble(username, oldPass), newKey: await scramble(username, newPass) });
+    $("passNote").textContent = data.ok ? "Password changed." : data.error;
+    if (data.ok) $("oldPass").value = $("newPass").value = "";
+  } catch (e) {
+    $("passNote").textContent = "Connection error. Try again.";
+  }
+}
+
+async function makeVideo() {
+  const topic = $("topic").value.trim(), note = $("videoNote");
+  if (!topic || busy) return;
+  note.textContent = "Writing scenes...";
+  try {
+    const { data } = await api("chat", { model: "smart", history: [], message: 'Write a short explainer video about: ' + topic + '. Reply with only a JSON array of 6 scenes, each {"emoji":"one emoji","text":"one sentence, under 18 words"}.' });
+    const reply = data.reply || "";
+    const scenes = JSON.parse(reply.slice(reply.indexOf("["), reply.lastIndexOf("]") + 1)).slice(0, 8);
+    if (!scenes.length) throw new Error();
+    note.textContent = "";
+    playVideo(scenes);
+  } catch (e) {
+    note.textContent = "Could not make the scenes. Please try again.";
+  }
+}
+
+// Draws the scenes on a canvas and records them (no sound)
+function playVideo(scenes) {
+  const box = el("div", "", "");
+  box.style.cssText = "position:fixed;inset:0;z-index:6;background:#000;color:#fff;display:flex;flex-direction:column;align-items:center;gap:8px;padding:env(safe-area-inset-top) 10px env(safe-area-inset-bottom)";
+  const canvas = document.createElement("canvas");
+  canvas.width = 720;
+  canvas.height = 1280;
+  canvas.style.cssText = "flex:1;min-height:0;max-width:100%";
+  const close = el("button", "", "✕ Close");
+  const status = el("div", "", "Recording... keep this screen open");
+  box.append(close, canvas, status);
+  document.body.append(box);
+  const pen = canvas.getContext("2d");
+  let recorder = null, closed = false;
+  const parts = [];
+  try {
+    const type = ["video/mp4", "video/webm"].find(t => MediaRecorder.isTypeSupported(t));
+    recorder = new MediaRecorder(canvas.captureStream(30), { mimeType: type });
+    recorder.ondataavailable = e => parts.push(e.data);
+    recorder.onstop = () => {
+      if (closed) return;
+      const link = el("a", "", "⬇ Save video");
+      link.href = URL.createObjectURL(new Blob(parts, { type }));
+      link.download = "ratraton." + (type === "video/mp4" ? "mp4" : "webm");
+      link.style.color = "#b9a6ff";
+      status.replaceChildren(link);
+    };
+  } catch (e) {
+    status.textContent = "This phone can play it but not save it.";
+  }
+  close.onclick = () => { closed = true; if (recorder && recorder.state !== "inactive") recorder.stop(); box.remove(); };
+  const colors = ["#2b1d5c", "#0f3d4c", "#4c1d3d", "#1d3a24", "#4a2e10", "#1c2a5e"];
+  const start = performance.now();
+  function frame(now) {
+    if (closed) return;
+    const time = Math.max(0, now - start) / 4000, i = Math.floor(time);
+    if (i >= scenes.length) {
+      if (recorder) recorder.stop(); else status.textContent = "Finished.";
+      return;
+    }
+    const t = time - i;
+    pen.fillStyle = colors[i % colors.length];
+    pen.fillRect(0, 0, 720, 1280);
+    pen.textAlign = "center";
+    pen.fillStyle = "#fff";
+    pen.font = 220 + Math.sin(t * 6) * 15 + "px system-ui";
+    pen.fillText(String(scenes[i].emoji || "✦"), 360, 480);
+    pen.globalAlpha = Math.min(1, t * 4);
+    pen.font = "bold 52px system-ui";
+    let line = "", y = 720;
+    for (const word of String(scenes[i].text || "").split(" ")) {
+      if (line && pen.measureText(line + " " + word).width > 620) {
+        pen.fillText(line, 360, y);
+        y += 70;
+        line = word;
+      } else line = line ? line + " " + word : word;
+    }
+    pen.fillText(line, 360, y);
+    pen.globalAlpha = 1;
+    requestAnimationFrame(frame);
+  }
+  if (recorder) recorder.start();
+  requestAnimationFrame(frame);
 }
 
 function bubble(m) {
