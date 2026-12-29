@@ -306,6 +306,16 @@ header>button[aria-label="Chat history"]{visibility:hidden}
 @keyframes bob{50%{transform:translateY(-4px)}}
 @media(prefers-reduced-motion:reduce){.talker *{animation:none!important}}
 .vbar input{flex:1;min-width:0;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--card)}
+.talk{position:fixed;inset:0;z-index:6;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center}
+.talk .talkface{width:190px;height:190px;padding:0;border-radius:50%}
+.talk .talkface>*{width:100%;height:100%;border-radius:50%;object-fit:cover}
+.talk .note{min-height:48px;max-width:340px}
+.talk .cta{margin-top:30px}
+.talk[data-state=listen] .talkface{box-shadow:0 0 0 8px #2a78d666}
+.talk[data-state=speak] .talkface{animation:bob .56s ease-in-out infinite;box-shadow:0 0 0 8px #5b3fe066}
+.talk[data-state=speak] .mouth{transform-box:fill-box;transform-origin:center;animation:chat .28s ease-in-out infinite alternate}
+.talk[data-state=think] .talkface{animation:bob 1.6s ease-in-out infinite}
+@media(prefers-reduced-motion:reduce){.talk *{animation:none!important}}
 </style>
 </head>
 <body>
@@ -1946,7 +1956,7 @@ document.addEventListener("click", e => {
 
 function sendOrTalk() {
   if (busy) return controller.abort();
-  if (!$("question").value.trim() && $("picked").hidden && !$("mic").hidden) return toggleMic();
+  if (!$("question").value.trim() && $("picked").hidden && !$("mic").hidden) return talkMode();
   sendMessage();
 }
 
@@ -2318,6 +2328,80 @@ function toggleMic() {
   listening = mic;
   $("mic").className = "main";
   $("mic").setAttribute("aria-pressed", true);
+}
+
+// Talk mode: listen, answer aloud, listen again, like a phone call
+function talkMode() {
+  if (!Speech) return alert("Talking is not supported in this browser. Try Safari or Chrome.");
+  micOff();
+  stopVoice();
+  // This tap is what lets iPhones play the answers later
+  player.src = quiet;
+  player.play().catch(() => {});
+
+  const box = el("div", "talk", ""), face = el("button", "talkface", ""), status = el("p", "", ""), heard = el("p", "note", ""), end = el("button", "cta", "End");
+  face.type = "button";
+  face.innerHTML = talker.querySelector(".head").innerHTML;
+  face.setAttribute("aria-label", "Speak or interrupt");
+  status.setAttribute("role", "status");
+  box.append(face, status, heard, end);
+  document.body.append(box);
+
+  let turn = 0, mic = null;
+  const state = (name, words) => { box.dataset.state = name; status.textContent = words; };
+  const stopMic = () => { if (mic) { mic.onresult = mic.onend = mic.onerror = null; mic.abort(); mic = null; } };
+  const rest = words => state("rest", words || "Tap the face to speak");
+
+  function listen() {
+    const mine = ++turn;
+    let said = "", blocked = false;
+    stopMic();
+    stopVoice();
+    heard.textContent = "";
+    mic = new Speech();
+    mic.lang = navigator.language || "en-US";
+    mic.interimResults = true;
+    mic.onresult = e => { said = [...e.results].map(r => r[0].transcript).join(""); heard.textContent = said; };
+    mic.onerror = e => { blocked = e.error === "not-allowed" || e.error === "service-not-allowed"; };
+    mic.onend = () => {
+      mic = null;
+      if (mine !== turn) return;
+      if (blocked) return rest("Allow the microphone and turn on Dictation in your phone settings.");
+      if (!said.trim()) return rest();
+      answer(said.trim(), mine);
+    };
+    try { mic.start(); state("listen", "Listening…"); } catch (e) { rest(); }
+  }
+
+  async function answer(said, mine) {
+    if (busy) return rest("Still working on the last question.");
+    state("think", "Thinking…");
+    const before = current?.messages.at(-1);
+    $("question").value = said;
+    await sendMessage();
+    if (mine !== turn) return;
+    const last = current?.messages.at(-1);
+    if (!last || last === before || last.role !== "assistant") return rest("I couldn't answer that. Tap the face to try again.");
+    const text = last.content.replace(/```[\s\S]*?```/g, " The code is in the chat. ").replace(/https?:\/\/\S+/g, "").replace(/[*#_`|>]/g, "");
+    state("speak", "Tap the face to interrupt");
+    await say(spoken(text).slice(0, 1500));
+    const wait = () => {
+      if (mine !== turn) return;
+      if (isSpeaking()) return setTimeout(wait, 300);
+      listen();
+    };
+    setTimeout(wait, 700);
+  }
+
+  face.onclick = () => {
+    if (box.dataset.state === "think") return;
+    if (box.dataset.state === "listen") return mic?.stop();
+    player.src = quiet;
+    player.play().catch(() => {});
+    listen();
+  };
+  end.onclick = () => { turn++; stopMic(); stopVoice(); box.remove(); };
+  listen();
 }
 
 function grow() {
