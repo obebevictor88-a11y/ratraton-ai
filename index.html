@@ -111,8 +111,9 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
   </details>
   <details class="note"><summary>About and privacy</summary>
     <p>Made by obebevictor88. Pro and Smart are GPT-OSS 120B (Pro thinks longer), and Fast is GPT-OSS 20B (open models from OpenAI). Vision, used for photos, is Qwen3.8 27B. All run through Groq.</p>
-    <p>Chats are saved in this browser only, not in the app's account storage. Photos, and snapshots from videos, are sent to get a reply and are not saved. Text from attached files is sent with your questions until you remove it, and is not saved. Voice input uses your browser's speech service, which may send the audio to the browser maker. When web search is on, your question is also sent to Tavily. Your messages pass through Cloudflare and Groq to get replies. The account storage keeps your username, a scrambled form of your password, and anything you ask it to remember. Don't share secrets here.</p>
+    <p>Chats are saved in this browser only, not in the app's account storage. Photos, and snapshots from videos, are sent to get a reply and are not saved. Text from attached files is sent with your questions until you remove it, and is not saved. Voice input uses your browser's speech service, which may send the audio to the browser maker. When web search is on, your question is also sent to Tavily. Your messages pass through Cloudflare and Groq to get replies. The account storage keeps your username, a scrambled form of your password, and anything you ask it to remember. Friend messages are stored on Cloudflare, are not end-to-end encrypted, and recent ones are shown to the app owner if reported. Don't share secrets here.</p>
   </details>
+  <button onclick="openFriends()">👥 Friends</button>
   <button onclick="logout()">Log out</button>
 </nav>
 
@@ -463,6 +464,90 @@ function playVideo(scenes) {
   }
   if (recorder) recorder.start();
   requestAnimationFrame(frame);
+}
+
+function openFriends() {
+  $("side").hidden = true;
+  const box = el("div", "", ""), top = el("div", "", ""), main = el("div", "", "");
+  box.style.cssText = "position:fixed;inset:0;z-index:4;background:var(--bg);display:flex;flex-direction:column;padding:env(safe-area-inset-top) 12px env(safe-area-inset-bottom)";
+  main.style.cssText = "flex:1;overflow-y:auto";
+  let timer = null;
+  const button = (label, action, cls) => { const b = el("button", cls || "", label); b.onclick = action; return b; };
+  const close = () => { clearInterval(timer); box.remove(); };
+  const social = async body => {
+    try {
+      const { status, data } = await api("social", body);
+      if (status === 401) { close(); showLogin(data.error); return null; }
+      if (status !== 200) { alert(data.error); return null; }
+      return data;
+    } catch (e) { return null; }
+  };
+  const row = (name, ...buttons) => {
+    const r = el("div", "row", "");
+    r.style.cssText = "align-items:center;flex-wrap:wrap";
+    const label = el("span", "", name);
+    label.style.flex = "1";
+    r.append(label, ...buttons);
+    main.append(r);
+  };
+
+  async function home(body = {}) {
+    clearInterval(timer);
+    const data = await social(body);
+    if (!data) return;
+    top.replaceChildren(button("✕ Close", close));
+    const input = el("input", "", "");
+    input.placeholder = "Friend's username";
+    input.autocapitalize = "none";
+    main.replaceChildren(el("h3", "", "Friends"), input, button("Send request", () => home({ action: "add", name: input.value }), "main"));
+    data.requests.forEach(n => row(n + " wants to be friends", button("Accept", () => home({ action: "accept", name: n })), button("Ignore", () => home({ action: "remove", name: n }))));
+    data.friends.forEach(n => row(n, button("Message", () => chat(n), "main")));
+    main.append(el("h3", "", "Find new friends (18+)"));
+    main.append(button(data.discover ? "Hide me" : "I am 18 or older. Show me to others", () => home({ action: "discover", on: !data.discover, adult: true })));
+    data.people.forEach(n => row(n, button("Add", () => home({ action: "add", name: n }))));
+    main.append(el("p", "note", "Don't share your address, passwords or money with people you meet here."));
+    data.blocked.forEach(n => row("Blocked: " + n, button("Unblock", () => home({ action: "unblock", name: n }))));
+    data.reports.forEach(r => row(r.reporter + " reported " + r.target + ": " + r.reason + " " + r.evidence, button("Ban " + r.target, () => { if (confirm("Ban " + r.target + "?")) home({ action: "ban", name: r.target }); })));
+  }
+
+  function chat(name) {
+    const log = el("div", "", ""), input = el("input", "", "");
+    input.placeholder = "Message";
+    input.maxLength = 500;
+    input.style.flex = "1";
+    let last = "";
+    const load = async body => {
+      const data = await social({ action: "chat", name, ...body });
+      if (!data) return clearInterval(timer);
+      const key = JSON.stringify(data.messages);
+      if (key === last) return true;
+      last = key;
+      log.replaceChildren(...data.messages.map(m => el("div", "message " + (m.sender === username ? "user" : ""), m.text)));
+      main.scrollTop = main.scrollHeight;
+      return true;
+    };
+    const send = async () => {
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = "";
+      if (!await load({ action: "send", text })) input.value = text;
+    };
+    const line = el("div", "", "");
+    line.style.cssText = "display:flex;gap:6px";
+    line.append(input, button("Send", send, "main"));
+    top.replaceChildren(button("← Back", () => { line.remove(); home(); }), el("b", "", name),
+      button("Block", () => { if (confirm("Block " + name + "?")) { line.remove(); home({ action: "block", name }); } }),
+      button("Report", () => { const reason = prompt("What happened?"); if (reason) { line.remove(); home({ action: "report", name, reason }); } }));
+    main.replaceChildren(log);
+    box.append(line);
+    clearInterval(timer);
+    load({});
+    timer = setInterval(() => { if (!document.hidden) load({}); }, 8000);
+  }
+
+  box.append(top, main);
+  document.body.append(box);
+  home();
 }
 
 function bubble(m) {
