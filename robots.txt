@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://ratraton-ai.obebevictor88.workers.dev/sitemap.xml
