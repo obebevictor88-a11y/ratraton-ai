@@ -9,6 +9,9 @@ How to answer well:
 - For advice, be specific to the person's situation, including local context such as naira and Nigerian exams when relevant.
 - Never invent facts, links or quotes. Say when you are not sure.
 - Be warm and encouraging, without flattery.
+- For code, give complete working code that handles errors and works on a phone screen. Say which file it goes in.
+- When asked for a web page or app, make it look professional: clear layout, readable text, good spacing and buttons that work.
+- For comparisons and plans, use a short table or numbered steps and end with your recommendation.
 The app adds download buttons (PDF, Word, and Excel for tables) under your answers by itself. Never write a Download section or list those buttons. Only when the user asks for a file, write the full content (use a table for spreadsheets) and add one short sentence telling them to tap the button.
 For videos, tell the user to tap ＋ then Make video. It makes a short silent slideshow with AI pictures.`;
 
@@ -300,61 +303,48 @@ function streamResponse(generator) {
 
 // Multi-provider chat: Groq first, then OpenRouter if available
 async function* callModel(env, payload, stream = false) {
-  const providers = [];
-  if (env.GROQ_API_KEY) {
-    providers.push({
-      name: "groq",
-      url: "https://api.groq.com/openai/v1/chat/completions",
-      key: env.GROQ_API_KEY,
-      mapModel: (m) => {
-        // payload.model may already be a groq id
-        return m;
-      }
-    });
-  }
-  if (env.OPENROUTER_API_KEY) {
-    providers.push({
-      name: "openrouter",
-      url: "https://openrouter.ai/api/v1/chat/completions",
-      key: env.OPENROUTER_API_KEY,
-      mapModel: (m, vision) => (vision ? MODELS.vision : Object.values(MODELS).find(x => x.groq === m))?.openrouter || m,
-      headers: {
-        "HTTP-Referer": "https://ratraton.ai",
-        "X-Title": "RATRATON AI"
-      }
-    });
-  }
+  const vision = payload.messages.some(m => Array.isArray(m.content));
+  const tries = [];
+  const add = (url, key, model, headers) => { if (key) tries.push({ url, key, model, headers }); };
+  const groq = model => add("https://api.groq.com/openai/v1/chat/completions", env.GROQ_API_KEY, model);
+  const gemini = model => add("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", env.GEMINI_API_KEY, model);
 
-  if (!providers.length) throw new Error("No AI provider key configured (GROQ_API_KEY or OPENROUTER_API_KEY)");
+  // Order: the chosen model, then backups. Each model has its own free limit, so another one often still works.
+  groq(payload.model);
+  gemini("gemini-3.8-flash");
+  (vision ? [MODELS.vision.groq] : [MODELS.smart.groq, MODELS.coding.groq, MODELS.fast.groq])
+    .filter(m => m !== payload.model).forEach(groq);
+  gemini("gemini-3.1-flash-lite");
+  add("https://openrouter.ai/api/v1/chat/completions", env.OPENROUTER_API_KEY,
+    (vision ? MODELS.vision : Object.values(MODELS).find(x => x.groq === payload.model))?.openrouter || payload.model,
+    { "HTTP-Referer": "https://ratraton.ai", "X-Title": "RATRATON AI" });
+
+  if (!tries.length) throw new Error("No AI provider key configured (GROQ_API_KEY, GEMINI_API_KEY or OPENROUTER_API_KEY)");
 
   let lastError = null;
-  for (const p of providers) {
+  for (const t of tries) {
+    let sent = false;
     try {
-      const vision = payload.messages.some(m => Array.isArray(m.content));
-      const body = { ...payload, model: p.mapModel(payload.model, vision), stream };
-      // For OpenRouter we may want different model ids – handled by caller when possible
-      const res = await fetch(p.url, {
+      const body = { ...payload, model: t.model, stream };
+      // Reasoning settings differ between models, so set them for the model being tried
+      delete body.reasoning_format;
+      if (t.url.includes("groq.com") && t.model.startsWith("qwen/")) { body.reasoning_format = "hidden"; delete body.reasoning_effort; }
+      if (!t.model.includes("gpt-oss")) delete body.reasoning_effort;
+
+      const res = await fetch(t.url, {
         method: "POST",
-        headers: {
-          "Authorization": "Bearer " + p.key,
-          "Content-Type": "application/json",
-          ...(p.headers || {})
-        },
+        headers: { "Authorization": "Bearer " + t.key, "Content-Type": "application/json", ...(t.headers || {}) },
         body: JSON.stringify(body)
       });
-
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        lastError = new Error((err.error?.message || p.name + " failed") + " (" + res.status + ")");
-        continue; // try next provider
+        lastError = new Error((err.error?.message || "Model failed") + " (" + res.status + ")");
+        continue;
       }
-
       if (!stream) {
-        const data = await res.json();
-        yield data;
+        yield await res.json();
         return;
       }
-
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
@@ -365,19 +355,22 @@ async function* callModel(env, payload, stream = false) {
         const lines = buffer.split("\n");
         buffer = lines.pop() || "";
         for (const line of lines) {
-          if (line.startsWith("data: ")) {
-            const data = line.slice(6).trim();
-            if (data === "[DONE]") return;
-            try { yield JSON.parse(data); } catch {}
-          }
+          if (!line.startsWith("data: ")) continue;
+          const data = line.slice(6).trim();
+          if (data === "[DONE]") return;
+          let chunk;
+          try { chunk = JSON.parse(data); } catch { continue; }
+          if (chunk.choices?.[0]?.delta?.content) sent = true;
+          yield chunk;
         }
       }
       return;
     } catch (e) {
       lastError = e;
+      if (sent) break; // part of the answer is already on screen, so a second model would repeat it
     }
   }
-  throw lastError || new Error("All providers failed");
+  throw lastError || new Error("All models are busy. Please try again shortly.");
 }
 
 export default {
