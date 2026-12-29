@@ -134,7 +134,7 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
   </details>
   <details class="note"><summary>About and privacy</summary>
     <p>Made by obebevictor88. Pro and Smart are GPT-OSS 120B (Pro thinks longer), and Fast is GPT-OSS 20B (open models from OpenAI). Vision, used for photos, is Qwen3.8 27B. All run through Groq.</p>
-    <p>Chats are saved in this browser only, not in the app's account storage. Photos, and snapshots from videos, are sent to get a reply and are not saved. Text from attached files is sent with your questions until you remove it, and is not saved. Voice input uses your browser's speech service, which may send the audio to the browser maker. When web search is on, your question is also sent to Tavily. Your messages pass through Cloudflare and Groq to get replies. The account storage keeps your username, a scrambled form of your password, and anything you ask it to remember. Friend messages are stored on Cloudflare, are not end-to-end encrypted, and recent ones are shown to the app owner if reported. Don't share secrets here.</p>
+    <p>Your newest 30 chats are saved on this device and in your account on Cloudflare, so they follow you when you log in. Deleting a chat removes it from your account. Photos, and snapshots from videos, are sent to get a reply and are not saved. Text from attached files is sent with your questions until you remove it, and is not saved. Voice input uses your browser's speech service, which may send the audio to the browser maker. When web search is on, your question is also sent to Tavily. Your messages pass through Cloudflare and Groq to get replies. The account storage keeps your username, a scrambled form of your password, and anything you ask it to remember. Friend messages are stored on Cloudflare, are not end-to-end encrypted, and recent ones are shown to the app owner if reported. Don't share secrets here.</p>
   </details>
   <button onclick="openFriends()">👥 Friends</button>
   <button id="account" onclick="openSettings()">⚙️ Settings</button>
@@ -674,7 +674,64 @@ function bubble(m) {
   return node;
 }
 
-const store = () => save("chats:" + username, JSON.stringify(chats.slice(0, 30)));
+const keep = () => save("chats:" + username, JSON.stringify(chats.slice(0, 30)));
+const store = () => { keep(); push(); };
+
+// Chats are also saved to the account. "synced" notes what the server already has.
+const mark = c => c.title + "|" + c.messages.length + "|" + (c.messages.at(-1)?.content.length || 0);
+const gone = () => { try { return JSON.parse(localStorage.getItem("gone:" + username)) || []; } catch (e) { return []; } };
+let syncing = Promise.resolve();
+
+function push() {
+  const owner = username;
+  syncing = syncing.then(async () => {
+    for (const id of gone()) {
+      if (username !== owner || !token) return;
+      const { status } = await api("chats", { action: "delete", id });
+      if (status === 200) save("gone:" + owner, JSON.stringify(gone().filter(x => x !== id)));
+    }
+    for (const c of chats.slice(0, 30)) {
+      if (username !== owner || !token) return;
+      c.id = c.id || Date.now().toString(36) + Math.random().toString(36).slice(2);
+      const now = mark(c);
+      if (c.synced === now) continue;
+      const { status } = await api("chats", { action: "save", id: c.id, title: c.title, messages: c.messages });
+      if (status === 200) c.synced = now;
+      keep();
+    }
+  }).catch(() => {});
+  return syncing;
+}
+
+async function pull() {
+  const owner = username;
+  try {
+    await push();
+    const { status, data } = await api("chats", { action: "list" });
+    if (status !== 200 || username !== owner) return;
+    const ids = data.list.map(x => x.id);
+    for (const item of data.list) {
+      if (gone().includes(item.id)) continue;
+      const local = chats.find(c => c.id === item.id);
+      if (local && (local.updated === item.updated || local.synced !== mark(local))) continue;
+      const got = (await api("chats", { action: "get", id: item.id })).data.chat;
+      if (!got || username !== owner) continue;
+      const chat = local || { id: got.id };
+      chat.title = got.title;
+      chat.messages = JSON.parse(got.messages);
+      chat.updated = item.updated;
+      chat.synced = mark(chat);
+      if (!local) chats.push(chat);
+    }
+    // Remove chats that were deleted on another device
+    chats = chats.filter(c => !(c.synced && !ids.includes(c.id)));
+    const order = c => ids.includes(c.id) ? ids.indexOf(c.id) : -1;
+    chats.sort((a, b) => order(a) - order(b));
+    if (current && !chats.includes(current) && !busy) current = null;
+    keep();
+    if (!busy) draw();
+  } catch (e) {}
+}
 
 function draw() {
   $("chat").textContent = "";
@@ -702,6 +759,7 @@ function draw() {
       if (busy) return;
       if (del.textContent === "🗑") { del.textContent = "Delete?"; return; }
       chats = chats.filter(x => x !== c);
+      if (c.id) save("gone:" + username, JSON.stringify([...gone(), c.id]));
       if (current === c) current = null;
       store();
       draw();
@@ -726,6 +784,7 @@ function showChat() {
   $("auth").hidden = true;
   $("app").hidden = false;
   draw();
+  pull();
 }
 
 function showLogin(message) {
