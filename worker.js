@@ -725,10 +725,15 @@ export default {
 };
 
 // Friends Durable Object: friends, messages, posts, likes, comments, notifications
+const base64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
 export class Social {
   constructor(ctx) {
+    this.ctx = ctx;
     this.sql = ctx.storage.sql;
     for (const table of [
+      "settings (k TEXT PRIMARY KEY, v TEXT)",
+      "subs (endpoint TEXT PRIMARY KEY, name TEXT)",
       "people (name TEXT PRIMARY KEY, discover INTEGER DEFAULT 0, banned INTEGER DEFAULT 0)",
       "links (a TEXT, b TEXT, state TEXT, PRIMARY KEY (a, b))",
       "blocks (a TEXT, b TEXT, PRIMARY KEY (a, b))",
@@ -745,6 +750,35 @@ export class Social {
     // Added for comment replies. The error on a second run means the column already exists.
     for (const column of ["parent INTEGER DEFAULT 0", "replyTo TEXT DEFAULT ''"]) {
       try { this.sql.exec("ALTER TABLE comments ADD COLUMN " + column); } catch (e) {}
+    }
+  }
+
+  // The server makes its own signing keys once, so there is nothing to set up
+  async keys() {
+    const read = () => this.sql.exec("SELECT v FROM settings WHERE k = 'push'").toArray()[0];
+    if (!read()) {
+      const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+      const publicKey = base64url(await crypto.subtle.exportKey("raw", pair.publicKey));
+      const privateKey = await crypto.subtle.exportKey("jwk", pair.privateKey);
+      this.sql.exec("INSERT OR IGNORE INTO settings VALUES ('push', ?)", JSON.stringify({ publicKey, privateKey }));
+    }
+    return JSON.parse(read().v);
+  }
+
+  // Sends an empty "something new" signal. No message text leaves the app.
+  async push(names) {
+    const { publicKey, privateKey } = await this.keys();
+    const key = await crypto.subtle.importKey("jwk", privateKey, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+    const word = o => base64url(new TextEncoder().encode(JSON.stringify(o)));
+    for (const name of names.slice(0, 10)) {
+      for (const { endpoint } of this.sql.exec("SELECT endpoint FROM subs WHERE name = ?", name).toArray()) {
+        try {
+          const unsigned = word({ typ: "JWT", alg: "ES256" }) + "." + word({ aud: new URL(endpoint).origin, exp: Math.floor(Date.now() / 1000) + 3600, sub: "https://ratraton-ai.obebevictor88.workers.dev" });
+          const signature = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, new TextEncoder().encode(unsigned));
+          const res = await fetch(endpoint, { method: "POST", headers: { TTL: "86400", Urgency: "high", Authorization: "vapid t=" + unsigned + "." + base64url(signature) + ", k=" + publicKey } });
+          if (res.status === 404 || res.status === 410) this.sql.exec("DELETE FROM subs WHERE endpoint = ?", endpoint);
+        } catch (e) {}
+      }
     }
   }
 
@@ -769,12 +803,27 @@ export class Social {
 
   async fetch(request) {
     if (request.url.endsWith("/chats")) return this.saveChats(request);
-    const { me, admin, action, name, on, adult, text, reason, display, about, emoji, color, post, comment, photoId, replyComment } = await request.json();
+    const { me, admin, action, name, on, adult, text, reason, display, about, emoji, color, post, comment, photoId, replyComment, endpoint } = await request.json();
     const run = (query, ...values) => this.sql.exec(query, ...values).toArray();
     const reply = (data, status = 200) => Response.json(data, { status });
     run("INSERT OR IGNORE INTO people (name) VALUES (?)", me);
     const self = run("SELECT * FROM people WHERE name = ?", me)[0];
     if (self.banned) return reply({ error: "Friends is turned off for your account." }, 403);
+
+    // Phone notifications. Only real push services are accepted, so the server can't be pointed at other sites.
+    if (action === "pushKey") return reply({ key: (await this.keys()).publicKey });
+    if (action === "subscribe" || action === "unsubscribe") {
+      let host = "";
+      try { const u = new URL(endpoint); if (u.protocol === "https:") host = u.hostname; } catch (e) {}
+      if (!/^(web\.push\.apple\.com|fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|[a-z0-9.-]+\.notify\.windows\.com)$/.test(host) || endpoint.length > 1000)
+        return reply({ error: "Notifications are not supported on this browser." }, 400);
+      if (action === "unsubscribe") run("DELETE FROM subs WHERE endpoint = ? AND name = ?", endpoint, me);
+      else {
+        run("INSERT OR REPLACE INTO subs VALUES (?, ?)", endpoint, me);
+        run("DELETE FROM subs WHERE name = ? AND endpoint NOT IN (SELECT endpoint FROM subs WHERE name = ? ORDER BY rowid DESC LIMIT 5)", me, me);
+      }
+      return reply({ ok: true });
+    }
 
     const blocked = who => run("SELECT 1 FROM blocks WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)", me, who, who, me).length > 0;
     const friends = who => run("SELECT 1 FROM links WHERE state = 'friends' AND a = ? AND b = ?", me, who).length > 0;
@@ -785,8 +834,10 @@ export class Social {
       const row = run("SELECT display, about, emoji, color FROM profiles WHERE name = ?", who)[0] || {};
       return { name: who, display: row.display || "", about: row.about || "", emoji: row.emoji || "🙂", color: row.color || 0 };
     };
+    const pings = new Set();
     const notify = (owner, kind, id = 0) => {
       if (owner === me) return;
+      pings.add(owner);
       run("DELETE FROM notes WHERE owner = ? AND actor = ? AND kind = ? AND post = ?", owner, me, kind, id);
       run("INSERT INTO notes (owner, actor, kind, post, at) VALUES (?, ?, ?, ?, ?)", owner, me, kind, id, Date.now());
       run("DELETE FROM notes WHERE owner = ? AND id NOT IN (SELECT id FROM notes WHERE owner = ? ORDER BY id DESC LIMIT 50)", owner, owner);
@@ -837,6 +888,7 @@ export class Social {
         } else if (action === "add") {
           if (run("SELECT 1 FROM links WHERE a = ? AND state = 'pending'", me).length >= 20) return reply({ error: "Too many requests are waiting." }, 429);
           run("INSERT OR IGNORE INTO links VALUES (?, ?, 'pending')", me, name);
+          pings.add(name);
         }
       }
     } else if (action === "remove") {
@@ -852,6 +904,7 @@ export class Social {
         const clean = String(text || "").trim().slice(0, 2000);
         if (!clean) return reply({ error: "Write a message first." }, 400);
         run("INSERT INTO messages (sender, recipient, text, at) VALUES (?, ?, ?, ?)", me, name, clean, Date.now());
+        pings.add(name);
       }
       const newest = run("SELECT MAX(at) AS at FROM messages WHERE sender = ? AND recipient = ?", name, me)[0].at;
       if (newest) run("INSERT OR REPLACE INTO seen VALUES (?, ?, ?)", me, name, newest);
@@ -933,6 +986,7 @@ export class Social {
       const message = run("SELECT sender, text, at FROM messages WHERE (sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?) ORDER BY id DESC LIMIT 1", me, f, f, me)[0];
       return { ...card(f), message: message || null };
     }).sort((a, b) => (b.message?.at || 0) - (a.message?.at || 0));
+    if (pings.size) this.ctx.waitUntil(this.push([...pings]));
     return reply({
       friends: inbox, requests: requests.map(card), sent, people: people.map(card), unread,
       noteCount: run("SELECT COUNT(*) AS n FROM notes WHERE owner = ? AND read = 0", me)[0].n,
