@@ -293,6 +293,18 @@ header>button[aria-label="Chat history"]{visibility:hidden}
 .vbar{display:flex;align-items:center;justify-content:space-around;gap:6px;padding:8px}
 .vbar button.on{background:var(--mine);font-weight:700}
 .vbar .note{margin-left:auto}
+.talker{position:fixed;right:14px;bottom:calc(190px + env(safe-area-inset-bottom));z-index:2;display:flex;flex-direction:column;align-items:center;gap:4px;padding:0;font-size:12px;color:var(--dim)}
+.talker .head{display:block;width:84px;height:84px;border-radius:50%;box-shadow:0 8px 24px #0006;animation:bob 2.4s ease-in-out infinite}
+.talker .head>*{width:100%;height:100%;border-radius:50%;object-fit:cover}
+.talker .say{background:var(--card);border-radius:12px;padding:2px 10px}
+.talker .mouth,.talker .eyes{transform-box:fill-box;transform-origin:center}
+.talker .eyes{animation:blink 4s infinite}
+.talker.speaking .mouth{animation:chat .28s ease-in-out infinite alternate}
+.talker.speaking .head{animation:bob .56s ease-in-out infinite;box-shadow:0 0 0 5px #5b3fe066}
+@keyframes chat{to{transform:scaleY(3)}}
+@keyframes blink{0%,94%,100%{transform:scaleY(1)}97%{transform:scaleY(.1)}}
+@keyframes bob{50%{transform:translateY(-4px)}}
+@media(prefers-reduced-motion:reduce){.talker *{animation:none!important}}
 </style>
 </head>
 <body>
@@ -1634,6 +1646,29 @@ if (window.speechSynthesis) speechSynthesis.getVoices(); // makes the phone load
 // Natural voice from the server, with the phone's own voice as a backup
 const player = new Audio();
 let speaking = 0; // changes on every start or stop, so old requests are ignored
+
+// Ratraton's face: appears while an answer is being written or read aloud. Tap it to stop the voice.
+// If a file called ratraton.png is in the project, it replaces the drawn face.
+const talker = el("button", "talker", "");
+talker.type = "button";
+talker.hidden = true;
+talker.innerHTML = '<span class="head"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="48" fill="#ffb52e"/><g class="eyes" fill="#1b1230"><circle cx="35" cy="42" r="6"/><circle cx="65" cy="42" r="6"/></g><ellipse class="mouth" cx="50" cy="68" rx="15" ry="4" fill="#1b1230"/></svg></span><span class="say"></span>';
+const portrait = new Image();
+portrait.alt = "";
+portrait.onload = () => talker.querySelector(".head").replaceChildren(portrait);
+portrait.src = "/ratraton.png";
+talker.onclick = () => { if (isSpeaking()) stopVoice(); };
+document.body.append(talker);
+setInterval(() => {
+  const speakingNow = !!isSpeaking(), show = !$("app").hidden && $("page").hidden && !$("social") && (speakingNow || busy);
+  talker.hidden = !show;
+  if (!show) return;
+  talker.classList.toggle("speaking", speakingNow);
+  const words = speakingNow ? "Tap to stop" : "Thinking…";
+  const label = talker.querySelector(".say");
+  if (label.textContent !== words) label.textContent = words;
+  talker.setAttribute("aria-label", speakingNow ? "Ratraton is speaking. Tap to stop" : "Ratraton is thinking");
+}, 200);
 
 function silence() {
   const wav = new Uint8Array(844), view = new DataView(wav.buffer);
