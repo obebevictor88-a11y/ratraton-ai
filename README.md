@@ -1,3 +1,11 @@
+# RATRATON AI
+
+**[Open RATRATON](https://ratraton-ai.obebevictor88.workers.dev/)**
+
+RATRATON is a free AI assistant built by Victor. Chat, make pictures and short videos, run code, and create PDF and Word files on your phone.
+
+---
+
 # RATRATON AI (Power Upgrade 2)
 
 ## New in this version
