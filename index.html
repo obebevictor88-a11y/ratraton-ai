@@ -18,6 +18,7 @@
 <meta name="theme-color" content="#12111a">
 <script src="https://cdn.jsdelivr.net/npm/marked@14.1.4/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,800&family=Instrument+Sans:wght@400;600;700&display=swap">
 <style>
 :root { --bg:#fbfaff; --side:#f1eff9; --card:#fff; --mine:#ebe7fb; --text:#1d1b2a; --dim:#6d6983; --line:#ddd9ec; --accent:#6d4fd8; color-scheme:light dark; }
 @media (prefers-color-scheme:dark) { :root { --bg:#12111a; --side:#191724; --card:#1f1d2c; --mine:#2c2845; --text:#efedf8; --dim:#9d99b3; --line:#343047; --accent:#9b80ff; } }
@@ -160,19 +161,53 @@ button:active { transform:translateY(3px) scale(.95); }
 .srow[open] > summary i { transform:rotate(90deg); }
 #settings .card button:not(.main) { display:block; width:100%; text-align:left; padding:13px 0; }
 #account { font-size:16px; font-weight:700; }
+
+/* RATRATON 3.0 */
+:root,:root[data-theme="light"]{--bg:#f7f6fd;--side:#efedfa;--card:#fff;--mine:#e9e6fb;--text:#14112b;--dim:#605c7c;--line:#dedbf0;--accent:#5b3fe0;--gold:#ffb52e}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d0b1f;--side:#121028;--card:#1a1735;--mine:#29244f;--text:#f2f0ff;--dim:#a5a1c4;--line:#2f2a58;--accent:#9d86ff}}
+:root[data-theme="dark"]{--bg:#0d0b1f;--side:#121028;--card:#1a1735;--mine:#29244f;--text:#f2f0ff;--dim:#a5a1c4;--line:#2f2a58;--accent:#9d86ff}
+body,.message:not(.user){font-family:"Instrument Sans",system-ui,sans-serif}
+.message:not(.user){font-size:16.5px}
+h1,h2,.brand,.hello{font-family:"Bricolage Grotesque",system-ui,sans-serif}
+.main,#tabs button.on,.dock button.main,#send.main{background:var(--gold);color:#1b1230;font-weight:700}
+#app{animation:none;background:radial-gradient(90% 50% at 50% 0,#6d4fe82e,transparent 70%)}
+.message{animation:none}
+#side{animation:none}
+.message.user,.composer,#tabs,.pill,header>button,header select,#list .row,.panel,.md pre,.dock button,#settings .card{box-shadow:0 1px 2px #0002,0 6px 20px #0000001a}
+button:active{transform:scale(.97)}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.composer:focus-within{border-color:var(--accent)}
+#auth{max-width:560px}
+#auth h1{font-size:clamp(40px,11vw,60px);letter-spacing:-.03em;margin:8px 0 16px}
+#auth .greet{color:var(--gold);font:800 30px "Bricolage Grotesque",sans-serif;margin:0;min-height:48px}
+:root[data-theme="light"] #auth .greet{color:var(--accent)}
+#auth .main{padding:14px;border-radius:14px}
+#auth .cards div{border-radius:18px;padding:16px}
+.hello{margin:6vh auto 0;font-size:clamp(28px,7vw,40px);font-weight:800;line-height:1.15;letter-spacing:-.02em;text-align:left;max-width:640px}
+.hello p{font:16px "Instrument Sans",sans-serif;color:var(--dim);margin:6px 0 20px;letter-spacing:0}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.tiles button{text-align:left;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px;font:700 15px/1.35 "Instrument Sans",sans-serif}
+.tiles button:hover{border-color:var(--accent)}
+.tiles small{display:block;font-weight:400;color:var(--dim);margin-top:2px}
+.tiles span{display:block;font-size:22px;margin-bottom:8px}
+@media(min-width:1000px){
+body:has(#app:not([hidden])) #side,body:has(#app:not([hidden])) #side[hidden]{display:flex!important;width:290px;border-radius:0;box-shadow:none;border-right:1px solid var(--line)}
+#app{padding-left:290px}
+header>button[aria-label="Chat history"]{visibility:hidden}
+#tabs{max-width:460px}}
 </style>
 </head>
 <body>
 
 <div id="auth">
   <header class="brand">✦ RATRATON</header>
-  <p class="tag">FREE AI ASSISTANT</p>
-  <h1>Ask it.<br>Make it.<br>Run it<span>.</span></h1>
+  <p class="greet" id="greet">How far?</p>
+  <h1>Your AI, in your language.</h1>
   <p class="lead">RATRATON AI chats, makes pictures and short videos, runs code and creates PDF and Word files, right in your phone's browser. Built by Victor.</p>
   <button class="main" onclick="document.getElementById('username').scrollIntoView({behavior:'smooth',block:'center'})">Get started →</button>
   <h2>What it can do</h2>
   <div class="cards">
-    <div>💬<b>Chat</b>Answers you, and checks itself on Smart</div>
+    <div>💬<b>Chat</b>Answers you, and double-checks itself on Pro</div>
     <div>🎨<b>Pictures</b>Describe it and see it</div>
     <div>🎬<b>Videos</b>Short slideshows with captions</div>
     <div>▶<b>Code</b>Run Python and JavaScript</div>
@@ -1439,10 +1474,22 @@ function openMore() {
 function draw() {
   $("chat").textContent = "";
   if (!current) {
-    const hello = el("div", "hello", ""), scene = el("div", "scene", ""), cube = el("div", "cube", "");
-    for (let i = 0; i < 6; i++) cube.append(el("i", "", "✦"));
-    scene.append(cube);
-    hello.append(scene, el("div", "", "How can I help, " + username + "?"));
+    const hello = el("div", "hello", ""), tiles = el("div", "tiles", "");
+    const hour = new Date().getHours();
+    hello.append(el("div", "", "Good " + (hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening") + ", " + username), el("p", "", "What are we making today?"), tiles);
+    const ask = text => () => { $("question").value = text; grow(); $("question").focus(); };
+    [["🎨", "Make a picture", "Logos, flyers, art", openImageGen],
+     ["🎬", "Make a video", "Short captioned slideshow", openVideo],
+     ["💻", "Build an app", "Websites and games", () => { codeTab(); ask("Build me a web page that ")(); }],
+     ["📷", "Ask about a photo", "Homework, items, text", () => $("photo").click()],
+     ["📚", "Study with me", "Clear steps and quizzes", ask("Teach me step by step, then quiz me on ")],
+     ["📄", "Write my CV", "Download as PDF or Word", ask("Write a professional CV for me. Ask me what you need first.")]
+    ].forEach(([icon, title, note, run]) => {
+      const card = el("button", "", "");
+      card.append(el("span", "", icon), el("div", "", title), el("small", "", note));
+      card.onclick = e => { e.stopPropagation(); run(); };
+      tiles.append(card);
+    });
     $("chat").append(hello);
   }
   else current.messages.forEach((m, i) => {
@@ -1596,7 +1643,7 @@ async function sendMessage(old) {
   const history = current ? current.messages.slice(-12) : [];
   if (!current) $("chat").textContent = "";
   $("chat").append(el("div", "message user", shown));
-  const reply = el("div", "message ai", /smart|pro/.test($("model").value) ? "Thinking and checking..." : "Thinking...");
+  const reply = el("div", "message ai", $("model").value === "pro" ? "Thinking and checking..." : "Thinking...");
   $("chat").append(reply);
   $("chat").scrollTop = $("chat").scrollHeight;
   if (!old) $("question").value = "";
@@ -1643,6 +1690,10 @@ async function sendMessage(old) {
   grow();
   setSending(false);
 }
+
+const greetings = ["How far?", "Ẹ n lẹ", "Sannu", "Ndewo", "Bonjour", "Hello"];
+let greeting = 0;
+if (!matchMedia("(prefers-reduced-motion: reduce)").matches) setInterval(() => { $("greet").textContent = greetings[++greeting % greetings.length]; }, 2200);
 
 setup();
 if (token) showChat();
