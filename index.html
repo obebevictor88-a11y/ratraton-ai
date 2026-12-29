@@ -26,10 +26,17 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
 .hello { text-align:center; margin-top:22vh; font:30px Georgia,serif; }
 .message { white-space:pre-wrap; overflow-wrap:anywhere; margin:18px 0; }
 .user { background:var(--mine); border-radius:18px; padding:10px 15px; width:fit-content; max-width:85%; margin-left:auto; }
-.composer button { padding:8px 10px; }
-.composer textarea { min-width:0; }
-.composer { display:flex; gap:4px; align-items:flex-end; width:calc(100% - 24px); max-width:736px; margin:0 auto; padding:8px; background:var(--card); border:1px solid var(--line); border-radius:22px; }
-.composer textarea { flex:1; resize:none; border:0; outline:0; background:transparent; padding:8px; }
+.composer { position:relative; width:calc(100% - 24px); max-width:736px; margin:0 auto; padding:8px; background:var(--card); border:1px solid var(--line); border-radius:28px; }
+.composer textarea { display:block; width:100%; max-height:140px; resize:none; border:0; outline:0; background:transparent; padding:6px 10px 10px; }
+.bar { display:flex; gap:8px; align-items:center; }
+.bar select { border-radius:20px; padding:6px 10px; }
+#plus, #mic, #send { width:42px; height:42px; padding:0; border-radius:50%; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+#plus, #mic:not(.main) { background:var(--mine); }
+#plus { font-size:22px; }
+.composer:has(#menu .main) #plus { background:var(--accent); color:#fff; }
+#menu { position:absolute; bottom:calc(100% + 8px); left:0; width:230px; padding:6px; background:var(--card); border:1px solid var(--line); border-radius:18px; display:flex; flex-direction:column; z-index:1; box-shadow:0 8px 24px #0005; }
+#menu button { text-align:left; padding:11px 12px; }
+#menu .main::after { content:" ✓"; }
 .foot { text-align:center; margin:6px 0 calc(8px + env(safe-area-inset-bottom)); }
 #side { position:fixed; inset:0 auto 0 0; width:82%; max-width:300px; background:var(--side); padding:calc(14px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:8px; z-index:2; box-shadow:0 0 0 100vmax #0007; }
 #list { flex:1; overflow-y:auto; min-height:80px; }
@@ -54,23 +61,31 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
 <div id="app" hidden>
   <header>
     <button aria-label="Chat history" onclick="$('side').hidden=false">☰</button>
-    <select id="model" aria-label="Model" onchange="save('model', this.value)">
-      <option value="pro">RATRATON Pro (thinks longer)</option>
-      <option value="smart">RATRATON Smart</option>
-      <option value="fast">RATRATON Fast</option>
-      <option value="vision">RATRATON Vision</option>
-    </select>
-    <button aria-label="New chat" onclick="newChat()">＋</button>
+    <b>✦ RATRATON</b>
+    <button aria-label="New chat" onclick="newChat()">✎</button>
   </header>
   <div id="chat"></div>
   <div id="picked" class="note" style="text-align:center" hidden><span id="kind">📷 Photo attached</span> <button onclick="clearPhoto()">Remove</button></div>
   <div class="composer">
-    <button aria-label="Attach a file" onclick="$('photo').click()">📎</button>
+    <div id="menu" hidden>
+      <button onclick="$('menu').hidden=true; $('photo').click()">📎 Add photo or file</button>
+      <button id="web" aria-pressed="false" onclick="toggleWeb()">🌐 Web search</button>
+      <button id="agent" aria-pressed="false" onclick="toggleAgent()">🧠 Agent mode</button>
+    </div>
     <input id="photo" type="file" accept="image/*,video/*,.pdf,.txt,.md,.csv,.json,.js,.html,.css,.py" hidden onchange="pickFile(this.files[0])">
-    <button id="web" aria-label="Web search" aria-pressed="false" onclick="toggleWeb()">🌐</button>
-    <button id="agent" aria-label="Agent mode" aria-pressed="false" onclick="toggleAgent()">🧠</button>
-    <textarea id="question" rows="1" placeholder="Ask anything..."></textarea>
-    <button class="main" aria-label="Send" onclick="sendMessage()">↑</button>
+    <textarea id="question" rows="1" placeholder="Ask RATRATON" oninput="grow()"></textarea>
+    <div class="bar">
+      <button id="plus" class="round" aria-label="Add and tools" onclick="$('menu').hidden=!$('menu').hidden">＋</button>
+      <select id="model" aria-label="Model" onchange="save('model', this.value)">
+        <option value="pro">Pro</option>
+        <option value="smart">Smart</option>
+        <option value="fast">Fast</option>
+        <option value="vision">Vision</option>
+      </select>
+      <span style="flex:1"></span>
+      <button id="mic" class="" aria-label="Voice input" aria-pressed="false" onclick="toggleMic()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+      <button id="send" class="main" aria-label="Send" onclick="busy ? controller.abort() : sendMessage()">↑</button>
+    </div>
   </div>
   <div class="foot note">RATRATON can make mistakes. Check important facts.</div>
 </div>
@@ -85,7 +100,7 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
   </details>
   <details class="note"><summary>About and privacy</summary>
     <p>Made by obebevictor88. Pro and Smart are GPT-OSS 120B (Pro thinks longer), and Fast is GPT-OSS 20B (open models from OpenAI). Vision, used for photos, is Qwen3.8 27B. All run through Groq.</p>
-    <p>Chats are saved in this browser only, not in the app's account storage. Photos, and snapshots from videos, are sent to get a reply and are not saved. Text from attached files is sent with your questions until you remove it, and is not saved. When web search is on, your question is also sent to Tavily. Your messages pass through Cloudflare and Groq to get replies. The account storage keeps your username, a scrambled form of your password, and anything you ask it to remember. Don't share secrets here.</p>
+    <p>Chats are saved in this browser only, not in the app's account storage. Photos, and snapshots from videos, are sent to get a reply and are not saved. Text from attached files is sent with your questions until you remove it, and is not saved. Voice input uses your browser's speech service, which may send the audio to the browser maker. When web search is on, your question is also sent to Tavily. Your messages pass through Cloudflare and Groq to get replies. The account storage keeps your username, a scrambled form of your password, and anything you ask it to remember. Don't share secrets here.</p>
   </details>
   <button onclick="logout()">Log out</button>
 </nav>
@@ -100,11 +115,14 @@ try {
 
 const save = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 
+let controller = null;
+
 async function api(path, body) {
   const response = await fetch("/api/" + path, {
     method: "POST",
     headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
-    body: JSON.stringify(body)
+    body: JSON.stringify(body),
+    signal: path === "chat" && controller ? controller.signal : undefined
   });
   const data = await response.json();
   return { status: response.status, data };
@@ -309,7 +327,10 @@ function toggleAgent() {
 async function step(body) {
   let result = await api("chat", body);
   if (result.status !== 200 && /rate limit|too many/i.test(result.data.error || "")) {
-    await new Promise(done => setTimeout(done, 45000));
+    await new Promise((done, fail) => {
+      const timer = setTimeout(done, 45000);
+      controller.signal.addEventListener("abort", () => { clearTimeout(timer); fail(new DOMException("Stopped", "AbortError")); }, { once: true });
+    });
     result = await api("chat", body);
   }
   return result;
@@ -327,11 +348,14 @@ async function runAgent(task, history, note) {
   const parts = draft.data.reply.split("\n\nSources:\n");
   if (parts[0].length > 9000) return draft;
   try {
-    const final = await step({ agent: true, model: "smart", message: "Check this draft for mistakes and missing parts. Reply with only the corrected final answer, keeping any code complete. Do not mention the check.\n\nTask: " + task + "\n\nDraft:\n" + parts[0] });
+    const final = await step({ agent: true, model: "smart", doc, web, query: task, message: "Check this draft for mistakes and missing parts. Trust the attached document and web results over your own memory, and do not change a fact just because it is newer than what you know. Reply with only the corrected final answer, keeping any code complete. Do not mention the check.\n\nTask: " + task + "\n\nDraft:\n" + parts[0] });
     if (!final.data.reply) return draft;
-    if (parts[1]) final.data.reply += "\n\nSources:\n" + parts[1];
+    const checked = final.data.reply.split("\n\nSources:\n");
+    const links = [...new Set([parts[1], checked[1]].filter(Boolean).join("\n").split("\n").filter(Boolean))];
+    final.data.reply = checked[0] + (links.length ? "\n\nSources:\n" + links.join("\n") : "");
     return final;
   } catch (e) {
+    if (e.name === "AbortError") throw e;
     return draft;
   }
 }
@@ -369,7 +393,17 @@ const store = () => save("chats:" + username, JSON.stringify(chats.slice(0, 30))
 function draw() {
   $("chat").textContent = "";
   if (!current) $("chat").append(el("div", "hello", "✦ How can I help, " + username + "?"));
-  else current.messages.forEach(m => $("chat").append(bubble(m)));
+  else current.messages.forEach((m, i) => {
+    const node = bubble(m);
+    const asked = current.messages[i - 1];
+    // Retry only the last answer, and not ones that had a photo or saved a memory
+    if (i === current.messages.length - 1 && m.role === "assistant" && asked && !/^(📷|🎬|\s*(please\s+)?remember\b)/i.test(asked.content)) {
+      const again = el("button", "note", "↻ Retry");
+      again.onclick = retry;
+      node.append(again);
+    }
+    $("chat").append(node);
+  });
   $("chat").scrollTop = $("chat").scrollHeight;
   $("list").textContent = "";
   chats.forEach(c => {
@@ -430,41 +464,114 @@ async function logout() {
   showLogin();
 }
 
-async function sendMessage() {
-  const typed = $("question").value.trim();
-  const question = typed || (photo ? (isVideo ? "Describe this video." : "Describe this photo.") : "");
-  const shown = (photo ? (isVideo ? "🎬 " : "📷 ") : "") + question;
+function retry() {
+  if (busy) return;
+  const old = current.messages.splice(-2);
+  draw();
+  sendMessage(old);
+}
+
+// Voice input: tap to start, tap again to stop
+const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+let listening = null;
+if (!Speech) $("mic").hidden = true;
+
+function micOff() {
+  if (listening) { listening.onresult = null; listening.stop(); }
+  listening = null;
+  $("mic").className = "";
+  $("mic").setAttribute("aria-pressed", false);
+}
+
+function toggleMic() {
+  if (listening) return micOff();
+  const before = $("question").value.trim();
+  const mic = new Speech();
+  mic.lang = navigator.language || "en-US";
+  mic.interimResults = true;
+  mic.continuous = true;
+  mic.onresult = e => {
+    const said = [...e.results].map(r => r[0].transcript).join("");
+    $("question").value = (before ? before + " " : "") + said;
+    grow();
+  };
+  mic.onend = () => { if (listening === mic) micOff(); };
+  mic.onerror = e => {
+    if (e.error === "not-allowed" || e.error === "service-not-allowed") alert("Voice input is blocked. Allow the microphone and turn on Dictation in your phone settings.");
+  };
+  try { mic.start(); } catch (e) { return; }
+  listening = mic;
+  $("mic").className = "main";
+  $("mic").setAttribute("aria-pressed", true);
+}
+
+function grow() {
+  const box = $("question");
+  box.style.height = "auto";
+  box.style.height = box.scrollHeight + "px";
+}
+// Close the + menu when tapping anywhere else
+document.addEventListener("click", e => { if (!e.target.closest("#menu, #plus")) $("menu").hidden = true; });
+
+function setSending(on) {
+  grow();
+  $("send").textContent = on ? "■" : "↑";
+  $("send").setAttribute("aria-label", on ? "Stop" : "Send");
+}
+
+async function sendMessage(old) {
+  if (busy) return;
+  micOff();
+  const draftText = $("question").value;
+  const image = old ? "" : photo;
+  const typed = old ? old[0].content : draftText.trim();
+  const question = typed || (image ? (isVideo ? "Describe this video." : "Describe this photo.") : "");
+  const shown = (image ? (isVideo ? "🎬 " : "📷 ") : "") + question;
   const prompt = isVideo ? "This picture shows six frames from one video, in order left to right, top to bottom. There is no sound. Answer about the video: " + question : question;
-  if (!question || busy) return;
+  if (!question) return;
   busy = true;
+  controller = new AbortController();
+  setSending(true);
+  let answered = false, problem = "";
   const history = current ? current.messages.slice(-10) : [];
   if (!current) $("chat").textContent = "";
   $("chat").append(el("div", "message user", shown));
   const reply = el("div", "message ai", "Thinking...");
   $("chat").append(reply);
   $("chat").scrollTop = $("chat").scrollHeight;
-  $("question").value = "";
+  if (!old) $("question").value = "";
   try {
-    const { status, data } = agent && !photo && !/^\s*(please\s+)?remember\b/i.test(prompt)
+    const { status, data } = agent && !image && !/^\s*(please\s+)?remember\b/i.test(prompt)
       ? await runAgent(prompt, history, reply)
-      : await api("chat", { message: prompt, history, model: $("model").value, image: photo, web, doc });
+      : await api("chat", { message: prompt, history, model: $("model").value, image, web, doc });
     if (status === 401) showLogin(data.error);
     if (data.reply) {
       if (!current) { current = { title: shown.slice(0, 40), messages: [] }; chats.unshift(current); }
+      answered = true;
       current.messages.push({ role: "user", content: shown }, { role: "assistant", content: data.reply });
       current.messages = current.messages.slice(-100);
       store();
-      if (photo) clearPhoto();
+      if (image) clearPhoto();
       draw();
+    } else problem = data.error || "Error " + status;
+  } catch (e) {
+    problem = e.name === "AbortError" ? "Stopped." : "Connection error. Please try again.";
+  }
+  if (!answered) {
+    if (old) {
+      // Keep the earlier answer if the retry did not work
+      current.messages.push(...old);
+      draw();
+      $("chat").append(el("div", "note", problem));
     } else {
-      reply.textContent = data.error || "Error " + status;
+      reply.textContent = problem;
       $("question").value = question;
     }
-  } catch (e) {
-    reply.textContent = "Connection error. Please try again.";
-    $("question").value = question;
   }
   busy = false;
+  controller = null;
+  grow();
+  setSending(false);
 }
 
 if (token) showChat();
