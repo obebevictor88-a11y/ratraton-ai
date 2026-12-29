@@ -438,7 +438,22 @@ export default {
         const name = String(body.name || "").trim().toLowerCase();
         if (body.action === "add" && !await env.USERS.get("user:" + name)) return json({ error: "No user with that name." }, 404);
         const room = env.SOCIAL.get(env.SOCIAL.idFromName("main"));
-        return room.fetch("https://social/", { method: "POST", body: JSON.stringify({ ...body, name, me: owner, admin: owner === String(env.OWNER || "").trim().toLowerCase() }) });
+        // Post photos are stored in KV under a random, unguessable name
+        let photoId = "";
+        if (body.action === "post" && body.photo) {
+          const data = String(body.photo);
+          if (data.length > 700000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+\/]+=*$/.test(data)) return json({ error: "That photo could not be used." }, 400);
+          const bytes = Uint8Array.from(atob(data.slice(data.indexOf(",") + 1)), c => c.charCodeAt(0));
+          photoId = await sha(random());
+          await env.USERS.put("img:" + photoId, bytes);
+        }
+        delete body.photo;
+        const response = await room.fetch("https://social/", { method: "POST", body: JSON.stringify({ ...body, name, photoId, me: owner, admin: owner === String(env.OWNER || "").trim().toLowerCase() }) });
+        const result = await response.json();
+        if (photoId && !response.ok) await env.USERS.delete("img:" + photoId);
+        for (const old of result.removedPhotos || []) await env.USERS.delete("img:" + old);
+        delete result.removedPhotos;
+        return json(result, response.status);
       }
       if (path === "/api/chats") {
         if (!(await env.SOCIAL_LIMIT.limit({ key: "chats:" + owner })).success) return tooFast();
@@ -714,7 +729,7 @@ export default {
   }
 };
 
-// Friends Durable Object (unchanged)
+// Friends Durable Object: friends, messages, posts, likes, comments, notifications
 export class Social {
   constructor(ctx) {
     this.sql = ctx.storage.sql;
@@ -726,7 +741,11 @@ export class Social {
       "chats (owner TEXT, id TEXT, title TEXT, messages TEXT, updated INTEGER, PRIMARY KEY (owner, id))",
       "seen (me TEXT, friend TEXT, last INTEGER, PRIMARY KEY (me, friend))",
       "profiles (name TEXT PRIMARY KEY, display TEXT, about TEXT, emoji TEXT, color INTEGER)",
-      "reports (id INTEGER PRIMARY KEY, reporter TEXT, target TEXT, reason TEXT, evidence TEXT, at INTEGER)"
+      "reports (id INTEGER PRIMARY KEY, reporter TEXT, target TEXT, reason TEXT, evidence TEXT, at INTEGER)",
+      "posts (id INTEGER PRIMARY KEY, author TEXT, text TEXT, photo TEXT, at INTEGER)",
+      "likes (post INTEGER, name TEXT, PRIMARY KEY (post, name))",
+      "comments (id INTEGER PRIMARY KEY, post INTEGER, author TEXT, text TEXT, at INTEGER)",
+      "notes (id INTEGER PRIMARY KEY, owner TEXT, actor TEXT, kind TEXT, post INTEGER, at INTEGER, read INTEGER DEFAULT 0)"
     ]) this.sql.exec("CREATE TABLE IF NOT EXISTS " + table);
   }
 
@@ -751,66 +770,168 @@ export class Social {
 
   async fetch(request) {
     if (request.url.endsWith("/chats")) return this.saveChats(request);
-    const { me, admin, action, name, on, adult, text, reason, display, about, emoji, color } = await request.json();
+    const { me, admin, action, name, on, adult, text, reason, display, about, emoji, color, post, comment, photoId } = await request.json();
     const run = (query, ...values) => this.sql.exec(query, ...values).toArray();
     const reply = (data, status = 200) => Response.json(data, { status });
     run("INSERT OR IGNORE INTO people (name) VALUES (?)", me);
     const self = run("SELECT * FROM people WHERE name = ?", me)[0];
     if (self.banned) return reply({ error: "Friends is turned off for your account." }, 403);
-    const blocked = () => run("SELECT 1 FROM blocks WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)", me, name, name, me).length > 0;
-    const friends = () => run("SELECT 1 FROM links WHERE state = 'friends' AND ((a = ? AND b = ?) OR (a = ? AND b = ?))", me, name, name, me).length > 0;
+
+    const blocked = who => run("SELECT 1 FROM blocks WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)", me, who, who, me).length > 0;
+    const friends = who => run("SELECT 1 FROM links WHERE state = 'friends' AND a = ? AND b = ?", me, who).length > 0;
+    const banned = who => run("SELECT 1 FROM people WHERE name = ? AND banned = 1", who).length > 0;
+    const pending = (from, to) => run("SELECT 1 FROM links WHERE a = ? AND b = ? AND state = 'pending'", from, to).length > 0;
     const unlink = () => run("DELETE FROM links WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)", me, name, name, me);
-    const block = () => { unlink(); run("INSERT OR IGNORE INTO blocks VALUES (?, ?)", me, name); };
+    const card = who => {
+      const row = run("SELECT display, about, emoji, color FROM profiles WHERE name = ?", who)[0] || {};
+      return { name: who, display: row.display || "", about: row.about || "", emoji: row.emoji || "🙂", color: row.color || 0 };
+    };
+    const notify = (owner, kind, id = 0) => {
+      if (owner === me) return;
+      run("DELETE FROM notes WHERE owner = ? AND actor = ? AND kind = ? AND post = ?", owner, me, kind, id);
+      run("INSERT INTO notes (owner, actor, kind, post, at) VALUES (?, ?, ?, ?, ?)", owner, me, kind, id, Date.now());
+      run("DELETE FROM notes WHERE owner = ? AND id NOT IN (SELECT id FROM notes WHERE owner = ? ORDER BY id DESC LIMIT 50)", owner, owner);
+    };
+    const canSee = who => !banned(who) && (who === me || (friends(who) && !blocked(who)));
+    const findPost = id => {
+      const row = run("SELECT * FROM posts WHERE id = ?", Number(id) || 0)[0];
+      return row && canSee(row.author) ? row : null;
+    };
+    const showPost = row => ({
+      id: row.id, text: row.text, photo: row.photo, at: row.at, by: card(row.author),
+      likes: run("SELECT COUNT(*) AS n FROM likes WHERE post = ?", row.id)[0].n,
+      liked: run("SELECT 1 FROM likes WHERE post = ? AND name = ?", row.id, me).length > 0,
+      comments: run("SELECT id, author, text, at FROM (SELECT * FROM comments WHERE post = ? ORDER BY id DESC LIMIT 30) ORDER BY id", row.id)
+        .filter(c => !blocked(c.author) && !banned(c.author))
+        .map(c => ({ id: c.id, text: c.text, at: c.at, by: card(c.author) }))
+    });
+    const extra = {};
+    const removedPhotos = [];
+    const removePost = row => {
+      if (row.photo) removedPhotos.push(row.photo);
+      for (const table of ["likes", "comments", "notes"]) run("DELETE FROM " + table + " WHERE post = ?", row.id);
+      run("DELETE FROM posts WHERE id = ?", row.id);
+    };
+    const gone = () => reply({ error: "That post is no longer available." }, 404);
 
     if (action === "saveProfile") {
       run("INSERT OR REPLACE INTO profiles VALUES (?, ?, ?, ?, ?)", me, String(display || "").trim().slice(0, 30), String(about || "").trim().slice(0, 150), String(emoji || "").slice(0, 8), Number(color) || 0);
-    }
-    if (action === "profile" || action === "saveProfile") {
-      const who = action === "profile" && name ? name : me;
-      const open = who === me || (!blocked() && (friends() ||
-        run("SELECT 1 FROM links WHERE a = ? AND b = ? AND state = 'pending'", who, me).length > 0 ||
+    } else if (action === "profile") {
+      const who = name || me;
+      const open = who === me || (!blocked(who) && !banned(who) && (friends(who) || pending(who, me) ||
         run("SELECT COUNT(*) AS n FROM people WHERE name IN (?, ?) AND discover = 1", me, who)[0].n === 2));
       if (!open) return reply({ error: "This profile is private." }, 403);
-      const row = run("SELECT display, about, emoji, color FROM profiles WHERE name = ?", who)[0];
-      return reply({ profile: { name: who, display: "", about: "", emoji: "🙂", color: 0, ...row } });
-    }
-
-    if (action === "discover") {
+      extra.profile = card(who);
+      extra.isFriend = friends(who);
+      extra.posts = canSee(who) ? run("SELECT * FROM posts WHERE author = ? ORDER BY id DESC LIMIT 20", who).map(showPost) : [];
+    } else if (action === "discover") {
       if (on && !adult) return reply({ error: "Finding new friends is for adults (18+)." }, 403);
       run("UPDATE people SET discover = ? WHERE name = ?", on ? 1 : 0, me);
-    } else if (action === "add") {
+      self.discover = on ? 1 : 0;
+    } else if (action === "add" || action === "accept") {
       if (name === me) return reply({ error: "That is you." }, 400);
-      if (run("SELECT 1 FROM links WHERE a = ? AND state = 'pending'", me).length >= 20) return reply({ error: "Too many requests are waiting." }, 429);
-      if (!blocked() && !friends()) {
-        run("INSERT OR IGNORE INTO links VALUES (?, ?, 'pending')", me, name);
-      }
-    } else if (action === "accept") {
-      if (run("SELECT 1 FROM links WHERE a = ? AND b = ? AND state = 'pending'", name, me).length) {
-        run("UPDATE links SET state = 'friends' WHERE a = ? AND b = ?", name, me);
-        run("INSERT OR IGNORE INTO links VALUES (?, ?, 'friends')", me, name);
+      if (name && !blocked(name) && !friends(name)) {
+        if (pending(name, me)) {
+          run("UPDATE links SET state = 'friends' WHERE a = ? AND b = ?", name, me);
+          run("INSERT OR REPLACE INTO links VALUES (?, ?, 'friends')", me, name);
+          notify(name, "accept");
+        } else if (action === "add") {
+          if (run("SELECT 1 FROM links WHERE a = ? AND state = 'pending'", me).length >= 20) return reply({ error: "Too many requests are waiting." }, 429);
+          run("INSERT OR IGNORE INTO links VALUES (?, ?, 'pending')", me, name);
+        }
       }
     } else if (action === "remove") {
       unlink();
-    } else if (action === "block") {
-      block();
-    } else if (action === "message" && friends() && !blocked()) {
+    } else if (action === "block" && name && name !== me) {
+      unlink();
+      run("INSERT OR IGNORE INTO blocks VALUES (?, ?)", me, name);
+    } else if (action === "unblock") {
+      run("DELETE FROM blocks WHERE a = ? AND b = ?", me, name);
+    } else if (action === "chat" || action === "send") {
+      if (!friends(name) || blocked(name) || banned(name)) return reply({ error: "You can only message friends." }, 403);
+      if (action === "send") {
+        const clean = String(text || "").trim().slice(0, 2000);
+        if (!clean) return reply({ error: "Write a message first." }, 400);
+        run("INSERT INTO messages (sender, recipient, text, at) VALUES (?, ?, ?, ?)", me, name, clean, Date.now());
+      }
+      const newest = run("SELECT MAX(at) AS at FROM messages WHERE sender = ? AND recipient = ?", name, me)[0].at;
+      if (newest) run("INSERT OR REPLACE INTO seen VALUES (?, ?, ?)", me, name, newest);
+      extra.messages = run("SELECT id, sender, text, at FROM (SELECT * FROM messages WHERE (sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?) ORDER BY id DESC LIMIT 100) ORDER BY id", me, name, name, me);
+      extra.seenAt = run("SELECT last FROM seen WHERE me = ? AND friend = ?", name, me)[0]?.last || 0;
+    } else if (action === "post") {
       const clean = String(text || "").trim().slice(0, 2000);
-      if (clean) run("INSERT INTO messages (sender, recipient, text, at) VALUES (?, ?, ?, ?)", me, name, clean, Date.now());
+      if (!clean && !photoId) return reply({ error: "Write something or add a photo." }, 400);
+      if (run("SELECT COUNT(*) AS n FROM posts WHERE author = ? AND at > ?", me, Date.now() - 86400000)[0].n >= 20) return reply({ error: "You can post 20 times a day." }, 429);
+      run("INSERT INTO posts (author, text, photo, at) VALUES (?, ?, ?, ?)", me, clean, photoId || "", Date.now());
+      run("SELECT * FROM posts WHERE author = ? ORDER BY id DESC LIMIT -1 OFFSET 50", me).forEach(removePost);
+    } else if (action === "like") {
+      const row = findPost(post);
+      if (!row) return gone();
+      if (run("SELECT 1 FROM likes WHERE post = ? AND name = ?", row.id, me).length) run("DELETE FROM likes WHERE post = ? AND name = ?", row.id, me);
+      else {
+        run("INSERT INTO likes VALUES (?, ?)", row.id, me);
+        notify(row.author, "like", row.id);
+      }
+      extra.post = showPost(row);
+    } else if (action === "comment") {
+      const row = findPost(post);
+      if (!row) return gone();
+      const clean = String(text || "").trim().slice(0, 500);
+      if (clean) {
+        run("INSERT INTO comments (post, author, text, at) VALUES (?, ?, ?, ?)", row.id, me, clean, Date.now());
+        notify(row.author, "comment", row.id);
+      }
+      extra.post = showPost(row);
+    } else if (action === "deleteComment") {
+      const row = findPost(post);
+      if (!row) return gone();
+      const found = run("SELECT author FROM comments WHERE id = ? AND post = ?", Number(comment) || 0, row.id)[0];
+      if (found && (found.author === me || row.author === me)) run("DELETE FROM comments WHERE id = ?", Number(comment));
+      extra.post = showPost(row);
+    } else if (action === "deletePost") {
+      const row = run("SELECT * FROM posts WHERE id = ?", Number(post) || 0)[0];
+      if (row && (row.author === me || admin)) removePost(row);
+    } else if (action === "viewPost") {
+      const row = findPost(post);
+      if (!row) return gone();
+      extra.post = showPost(row);
+    } else if (action === "feed") {
+      extra.feed = run("SELECT * FROM posts WHERE author = ? OR author IN (SELECT b FROM links WHERE a = ? AND state = 'friends') ORDER BY id DESC LIMIT 30", me, me)
+        .filter(row => canSee(row.author)).map(showPost);
+    } else if (action === "notes") {
+      extra.notes = run("SELECT * FROM notes WHERE owner = ? ORDER BY id DESC LIMIT 30", me)
+        .filter(n => !blocked(n.actor) && !banned(n.actor))
+        .map(n => ({ kind: n.kind, post: n.post, at: n.at, fresh: !n.read, by: card(n.actor) }));
+      run("UPDATE notes SET read = 1 WHERE owner = ?", me);
     } else if (action === "report" && name) {
-      run("INSERT INTO reports (reporter, target, reason, evidence, at) VALUES (?, ?, ?, ?, ?)", me, name, String(reason || "").slice(0, 200), String(text || "").slice(0, 500), Date.now());
+      const reported = run("SELECT text FROM posts WHERE id = ? AND author = ?", Number(post) || 0, name)[0];
+      const evidence = reported ? "Post " + Number(post) + ": " + reported.text : String(text || "");
+      run("INSERT INTO reports (reporter, target, reason, evidence, at) VALUES (?, ?, ?, ?, ?)", me, name, String(reason || "").slice(0, 200), evidence.slice(0, 500), Date.now());
     } else if (action === "ban" && admin && name) {
       run("UPDATE people SET banned = 1 WHERE name = ?", name);
+      run("DELETE FROM reports WHERE target = ?", name);
     }
 
-    const myFriends = run("SELECT CASE WHEN a = ? THEN b ELSE a END AS n FROM links WHERE state = 'friends' AND (a = ? OR b = ?)", me, me, me).map(r => r.n);
-    const requests = run("SELECT a AS n FROM links WHERE b = ? AND state = 'pending'", me).map(r => r.n);
-    const people = run("SELECT name FROM people WHERE discover = 1 AND name != ? AND banned = 0 LIMIT 30", me).map(r => r.name).filter(n => !myFriends.includes(n) && !requests.includes(n));
+    const myFriends = run("SELECT b AS n FROM links WHERE a = ? AND state = 'friends'", me).map(r => r.n).filter(n => !banned(n));
+    const requests = run("SELECT a AS n FROM links WHERE b = ? AND state = 'pending'", me).map(r => r.n).filter(n => !banned(n));
+    const sent = run("SELECT b AS n FROM links WHERE a = ? AND state = 'pending'", me).map(r => r.n);
+    const people = self.discover ? run("SELECT name FROM people WHERE discover = 1 AND name != ? AND banned = 0 LIMIT 100", me).map(r => r.name)
+      .filter(n => !myFriends.includes(n) && !requests.includes(n) && !sent.includes(n) && !blocked(n)).slice(0, 30) : [];
     const unread = {};
-    for (const f of myFriends) {
+    const inbox = myFriends.map(f => {
       const last = run("SELECT last FROM seen WHERE me = ? AND friend = ?", me, f)[0]?.last || 0;
       const count = run("SELECT COUNT(*) AS n FROM messages WHERE sender = ? AND recipient = ? AND at > ?", f, me, last)[0].n;
       if (count) unread[f] = count;
-    }
-    return reply({ friends: myFriends, requests, people, unread });
+      const message = run("SELECT sender, text, at FROM messages WHERE (sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?) ORDER BY id DESC LIMIT 1", me, f, f, me)[0];
+      return { ...card(f), message: message || null };
+    }).sort((a, b) => (b.message?.at || 0) - (a.message?.at || 0));
+    return reply({
+      friends: inbox, requests: requests.map(card), sent, people: people.map(card), unread,
+      noteCount: run("SELECT COUNT(*) AS n FROM notes WHERE owner = ? AND read = 0", me)[0].n,
+      discover: !!self.discover,
+      blocked: run("SELECT b AS n FROM blocks WHERE a = ?", me).map(r => r.n),
+      reports: admin ? run("SELECT reporter, target, reason, evidence FROM reports ORDER BY id DESC LIMIT 30") : [],
+      removedPhotos, ...extra
+    });
   }
 }
