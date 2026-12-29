@@ -1360,14 +1360,15 @@ function openFriends(editing) {
     if (now !== view) return;
     if (!data) return main.replaceChildren(button("Try again", notes, "main"));
     const words = { like: "liked your post", comment: "commented on your post", reply: "replied to you", tag: "tagged you in a comment", accept: "accepted your friend request" };
-    main.replaceChildren(...data.notes.map(n => {
+    const shown = data.notes.map(n => {
       const row = person(n.by, words[n.kind] + " · " + ago(n.at));
       row.classList.add("fb-open");
       if (n.fresh) row.classList.add("fb-new");
       row.onclick = () => n.post ? onePost(n.post) : profile(n.by.name);
       row.firstChild.onclick = null;
       return row;
-    }));
+    });
+    main.replaceChildren(pushSwitch(), ...shown);
     if (!data.notes.length) main.append(el("p", "note", "Nothing new yet."));
   }
 
@@ -2163,8 +2164,45 @@ function newChat() {
   draw();
 }
 
+// ---------- Phone notifications ----------
+function pushSwitch() {
+  const box = el("div", "fb-card", ""), words = el("div", "note", ""), go = el("button", "main", "Turn on phone notifications");
+  box.append(go, words);
+  if (!("serviceWorker" in navigator && "PushManager" in window && "Notification" in window)) {
+    go.hidden = true;
+    words.textContent = "For notifications on iPhone: in Safari tap Share, then Add to Home Screen, and open RATRATON from that icon.";
+    return box;
+  }
+  go.onclick = async () => {
+    go.disabled = true;
+    try {
+      if (await Notification.requestPermission() !== "granted") throw new Error("Allow notifications for RATRATON in your phone settings.");
+      await navigator.serviceWorker.register("/sw.js");
+      const ready = await navigator.serviceWorker.ready;
+      const { data } = await api("social", { action: "pushKey" });
+      const key = Uint8Array.from(atob(data.key.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+      const sub = await ready.pushManager.getSubscription() || await ready.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+      const saved = await api("social", { action: "subscribe", endpoint: sub.endpoint });
+      if (saved.status !== 200) throw new Error(saved.data.error);
+      go.textContent = "Notifications are on";
+      words.textContent = "";
+    } catch (e) {
+      go.disabled = false;
+      words.textContent = e.message || "Could not turn on notifications.";
+    }
+  };
+  return box;
+}
+// Stops alerts for this account on this phone when logging out
+async function pushOff() {
+  const reg = await navigator.serviceWorker?.getRegistration();
+  const sub = await reg?.pushManager?.getSubscription();
+  if (sub) { await api("social", { action: "unsubscribe", endpoint: sub.endpoint }); await sub.unsubscribe(); }
+}
+
 async function logout() {
   if (busy) return;
+  try { await pushOff(); } catch (e) {}
   try { await api("logout", {}); } catch (e) {}
   showLogin();
 }
