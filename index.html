@@ -66,6 +66,8 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
 .md table { display:block; overflow-x:auto; border-collapse:collapse; }
 .md th, .md td { border:1px solid var(--line); padding:6px 10px; }
 .md a { color:var(--accent); }
+.alert { position:relative; }
+.alert::after { content:""; position:absolute; top:4px; right:4px; width:10px; height:10px; border-radius:50%; background:#ff4d6d; }
 </style>
 </head>
 <body>
@@ -525,7 +527,8 @@ function openFriends() {
     input.autocapitalize = "none";
     main.replaceChildren(el("h3", "", "Friends"), input, button("Send request", () => home({ action: "add", name: input.value }), "main"));
     data.requests.forEach(n => row(n + " wants to be friends", button("Accept", () => home({ action: "accept", name: n })), button("Ignore", () => home({ action: "remove", name: n }))));
-    data.friends.forEach(n => row(n, button("Message", () => chat(n), "main")));
+    data.friends.forEach(n => row(data.unread[n] ? n + " (" + data.unread[n] + " new)" : n, button("Message", () => chat(n), "main")));
+    showUnread(data);
     main.append(el("h3", "", "Find new friends (18+)"));
     main.append(button(data.discover ? "Hide me" : "I am 18 or older. Show me to others", () => home({ action: "discover", on: !data.discover, adult: true })));
     data.people.forEach(n => row(n, button("Add", () => home({ action: "add", name: n }))));
@@ -644,6 +647,24 @@ function format(node, text) {
   body.querySelectorAll("a").forEach(a => { a.target = "_blank"; a.rel = "noopener noreferrer"; });
   node.replaceChildren(body);
 }
+
+// Red dot for new messages and friend requests, checked while the app is open
+function showUnread(data) {
+  const count = Object.values(data.unread || {}).reduce((a, b) => a + b, 0) + (data.requests || []).length;
+  document.querySelector('[aria-label="Chat history"]').classList.toggle("alert", count > 0);
+  const friends = document.querySelector('[onclick="openFriends()"]');
+  friends.textContent = count ? "👥 Friends (" + count + " new)" : "👥 Friends";
+}
+
+async function checkUnread() {
+  if (!token || document.hidden) return;
+  try {
+    const { status, data } = await api("social", {});
+    if (status === 200) showUnread(data);
+  } catch (e) {}
+}
+setInterval(checkUnread, 30000);
+document.addEventListener("visibilitychange", checkUnread);
 
 function bubble(m) {
   const node = el("div", "message " + (m.role === "user" ? "user" : "ai"), m.content);
@@ -785,6 +806,7 @@ function showChat() {
   $("app").hidden = false;
   draw();
   pull();
+  checkUnread();
 }
 
 function showLogin(message) {
