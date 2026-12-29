@@ -102,9 +102,10 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
     <div class="bar">
       <button id="plus" class="round" aria-label="Add and tools" onclick="$('menu').hidden=!$('menu').hidden">＋</button>
       <select id="model" aria-label="Model" onchange="save('model', this.value)">
-        <option value="pro">Pro</option>
+        <option value="pro">Pro (strongest)</option>
         <option value="smart">Smart</option>
         <option value="fast">Fast</option>
+        <option value="coding">Coding</option>
         <option value="vision">Vision</option>
       </select>
       <span style="flex:1"></span>
@@ -135,7 +136,7 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
     <div id="memory"></div>
   </details>
   <details class="note"><summary>About and privacy</summary>
-    <p>Made by obebevictor88. Pro and Smart are GPT-OSS 120B (Pro thinks longer), and Fast is GPT-OSS 20B (open models from OpenAI). Vision, used for photos, is Qwen3.8 27B. All run through Groq.</p>
+    <p>Made by obebevictor88. Upgraded RATRATON: streaming replies, real tool-using Agent (web search, calculator, memory), stronger models. Pro uses the largest reasoning model. Fast is for quick answers. Coding is optimised for code. Vision understands photos. All run through Groq.</p>
     <p>Your newest 30 chats are saved on this device and in your account on Cloudflare, so they follow you when you log in. Deleting a chat removes it from your account. Photos, and snapshots from videos, are sent to get a reply and are not saved. Text from attached files is sent with your questions until you remove it, and is not saved. Voice input uses your browser's speech service, which may send the audio to the browser maker. When web search is on, your question is also sent to Tavily. Your messages pass through Cloudflare and Groq to get replies. The account storage keeps your username, a scrambled form of your password, and anything you ask it to remember, and your profile. Friend messages are stored on Cloudflare, are not end-to-end encrypted, and recent ones are shown to the app owner if reported. Don't share secrets here.</p>
   </details>
   <button onclick="openFriends(false)">👥 Friends</button>
@@ -164,6 +165,56 @@ async function api(path, body) {
   });
   const data = await response.json();
   return { status: response.status, data };
+}
+
+// Streaming chat – returns the full reply text and updates the UI live
+async function streamChat(body, onDelta) {
+  const response = await fetch("/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+    body: JSON.stringify({ ...body, stream: true, language: pref("language") }),
+    signal: controller ? controller.signal : undefined
+  });
+
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    return { status: response.status, data };
+  }
+
+  // If the server did not return an event stream (fallback), treat as normal JSON
+  const type = response.headers.get("content-type") || "";
+  if (!type.includes("text/event-stream")) {
+    const data = await response.json();
+    return { status: response.status, data };
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "", full = "", error = null;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() || "";
+    for (const line of lines) {
+      if (!line.startsWith("data: ")) continue;
+      try {
+        const obj = JSON.parse(line.slice(6));
+        if (obj.error) { error = obj.error; break; }
+        if (obj.delta) {
+          full += obj.delta;
+          if (onDelta) onDelta(obj.delta, full);
+        }
+        if (obj.done && obj.reply) full = obj.reply;
+      } catch {}
+    }
+    if (error) break;
+  }
+
+  if (error) return { status: 500, data: { error } };
+  return { status: 200, data: { reply: full } };
 }
 
 // Scramble the password on the phone before sending it
@@ -361,41 +412,19 @@ function toggleAgent() {
   $("agent").setAttribute("aria-pressed", agent);
 }
 
-// Plan, do, then check. Waits and retries if the free limit is reached.
-async function step(body) {
-  let result = await api("chat", body);
-  if (result.status !== 200 && /rate limit|too many/i.test(result.data.error || "")) {
-    await new Promise((done, fail) => {
-      const timer = setTimeout(done, 45000);
-      controller.signal.addEventListener("abort", () => { clearTimeout(timer); fail(new DOMException("Stopped", "AbortError")); }, { once: true });
-    });
-    result = await api("chat", body);
-  }
-  return result;
-}
-
+// Upgraded agent: the worker now runs a real tool-using loop (web search, calculator, memory).
+// We just call it once with agent:true and stream the final answer.
 async function runAgent(task, history, note) {
-  const base = { agent: true, history, doc };
-  note.textContent = "🧠 1 of 3: Planning...";
-  const plan = await step({ ...base, model: "fast", message: "Write a short plan of at most 4 numbered steps for this task. Do not do the task yet.\n\nTask: " + task });
-  if (!plan.data.reply) return plan;
-  note.textContent = "🧠 2 of 3: Working...\n\n" + plan.data.reply;
-  const draft = await step({ ...base, model: $("model").value, web, query: task, message: "Task: " + task + "\n\nFollow this plan and give the complete result:\n" + plan.data.reply });
-  if (!draft.data.reply) return draft;
-  note.textContent = "🧠 3 of 3: Checking...";
-  const parts = draft.data.reply.split("\n\nSources:\n");
-  if (parts[0].length > 9000) return draft;
-  try {
-    const final = await step({ agent: true, model: "smart", doc, web, query: task, message: "Check this draft for mistakes and missing parts. Trust the attached document and web results over your own memory, and do not change a fact just because it is newer than what you know. Reply with only the corrected final answer, keeping any code complete. Do not mention the check.\n\nTask: " + task + "\n\nDraft:\n" + parts[0] });
-    if (!final.data.reply) return draft;
-    const checked = final.data.reply.split("\n\nSources:\n");
-    const links = [...new Set([parts[1], checked[1]].filter(Boolean).join("\n").split("\n").filter(Boolean))];
-    final.data.reply = checked[0] + (links.length ? "\n\nSources:\n" + links.join("\n") : "");
-    return final;
-  } catch (e) {
-    if (e.name === "AbortError") throw e;
-    return draft;
-  }
+  note.textContent = "🧠 Agent is thinking and using tools...";
+  const result = await streamChat(
+    { agent: true, history, doc, web, query: task, message: task, model: "pro" },
+    (delta, full) => {
+      // Live update while the final answer streams in
+      note.textContent = full || "🧠 Working...";
+      $("chat").scrollTop = $("chat").scrollHeight;
+    }
+  );
+  return result;
 }
 
 async function changePassword() {
@@ -952,7 +981,7 @@ async function sendMessage(old) {
   controller = new AbortController();
   setSending(true);
   let answered = false, problem = "";
-  const history = current ? current.messages.slice(-10) : [];
+  const history = current ? current.messages.slice(-12) : [];
   if (!current) $("chat").textContent = "";
   $("chat").append(el("div", "message user", shown));
   const reply = el("div", "message ai", "Thinking...");
@@ -960,9 +989,20 @@ async function sendMessage(old) {
   $("chat").scrollTop = $("chat").scrollHeight;
   if (!old) $("question").value = "";
   try {
-    const { status, data } = agent && !image && !/^\s*(please\s+)?remember\b/i.test(prompt)
-      ? await runAgent(prompt, history, reply)
-      : await api("chat", { message: prompt, history, model: $("model").value, image, web, doc });
+    let status, data;
+    if (agent && !image && !/^\s*(please\s+)?remember\b/i.test(prompt)) {
+      // Real tool-using agent (streams final answer)
+      ({ status, data } = await runAgent(prompt, history, reply));
+    } else {
+      // Normal chat with live streaming
+      ({ status, data } = await streamChat(
+        { message: prompt, history, model: $("model").value, image, web, doc },
+        (delta, full) => {
+          reply.textContent = full || "Thinking...";
+          $("chat").scrollTop = $("chat").scrollHeight;
+        }
+      ));
+    }
     if (status === 401) showLogin(data.error);
     if (data.reply) {
       if (!current) { current = { title: shown.slice(0, 40), messages: [] }; chats.unshift(current); }
@@ -978,7 +1018,6 @@ async function sendMessage(old) {
   }
   if (!answered) {
     if (old) {
-      // Keep the earlier answer if the retry did not work
       current.messages.push(...old);
       draw();
       $("chat").append(el("div", "note", problem));
