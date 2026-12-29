@@ -97,6 +97,22 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
 .md a { color:var(--accent); }
 .alert { position:relative; }
 .alert::after { content:""; position:absolute; top:4px; right:4px; width:10px; height:10px; border-radius:50%; background:#ff4d6d; }
+/* Chat style */
+header button, header select { height:48px; min-width:48px; border-radius:24px; background:var(--card); border:1px solid var(--line); }
+header button { font-size:22px; padding:0; }
+header select { padding:0 14px; }
+.message:not(.user) { font:17px/1.7 ui-serif,"New York",Georgia,serif; }
+.message.user { border-radius:22px; padding:12px 18px; }
+.message:not(.user) .acts { font-family:system-ui,sans-serif; color:var(--dim); }
+.md :not(pre) > code { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:1px 7px; }
+.composer { display:flex; align-items:flex-end; gap:6px; border-radius:30px; box-shadow:0 4px 16px #0002; }
+.composer .bar { display:contents; }
+.bar > span { display:none; }
+#plus { order:1; }
+.composer textarea { order:2; flex:1; min-width:0; min-height:42px; padding:8px 6px; line-height:26px; }
+#mic { order:3; }
+#send { order:4; }
+#send.main { background:var(--text); color:var(--bg); font-size:22px; }
 </style>
 </head>
 <body>
@@ -136,7 +152,13 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
 <div id="app" hidden>
   <header>
     <button aria-label="Chat history" onclick="$('side').hidden=false">☰</button>
-    <b>✦ RATRATON</b>
+    <select id="model" aria-label="Model" onchange="save('model', this.value)">
+        <option value="pro">Pro (strongest)</option>
+        <option value="smart">Smart</option>
+        <option value="fast">Fast</option>
+        <option value="coding">Coding</option>
+        <option value="vision">Vision</option>
+      </select>
     <button aria-label="New chat" onclick="newChat()">✎</button>
   </header>
   <div id="chat"></div>
@@ -150,16 +172,9 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
       <button id="agent" aria-pressed="false" onclick="toggleAgent()">🧠 Agent mode</button>
     </div>
     <input id="photo" type="file" accept="image/*,video/*,.pdf,.txt,.md,.csv,.json,.js,.html,.css,.py" hidden onchange="pickFile(this.files[0])">
-    <textarea id="question" rows="1" placeholder="Ask RATRATON" oninput="grow()"></textarea>
+    <textarea id="question" rows="1" placeholder="Reply to RATRATON" oninput="grow()"></textarea>
     <div class="bar">
       <button id="plus" class="round" aria-label="Add and tools" onclick="$('menu').hidden=!$('menu').hidden">＋</button>
-      <select id="model" aria-label="Model" onchange="save('model', this.value)">
-        <option value="pro">Pro (strongest)</option>
-        <option value="smart">Smart</option>
-        <option value="fast">Fast</option>
-        <option value="coding">Coding</option>
-        <option value="vision">Vision</option>
-      </select>
       <span style="flex:1"></span>
       <button id="mic" class="" aria-label="Voice input" aria-pressed="false" onclick="toggleMic()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
       <button id="send" class="main" aria-label="Send" onclick="busy ? controller.abort() : sendMessage()">↑</button>
