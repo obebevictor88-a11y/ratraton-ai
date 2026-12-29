@@ -1316,8 +1316,35 @@ function openFriends(editing) {
     const add = () => { if (input.value.trim()) act({ action: "add", name: input.value }); };
     input.onkeydown = e => { if (e.key === "Enter") add(); };
     line.append(input, button("Add friend", add, "main"));
-    main.replaceChildren(line);
     const heading = text => main.append(el("h3", "", text));
+    const invite = button("📨 Invite a friend with a link", async () => {
+      const url = location.origin + "/?add=" + encodeURIComponent(username);
+      try {
+        if (navigator.share) return await navigator.share({ text: "Add me on RATRATON", url });
+        await navigator.clipboard.writeText(url);
+        invite.textContent = "Link copied";
+      } catch (e) { if (e.name !== "AbortError") prompt("Copy this link", url); }
+    }, "main");
+    main.replaceChildren(line, invite);
+
+    heading("Find people (18+)");
+    if (!state.discover) {
+      main.append(el("p", "note", "See people you can add without knowing their username. Turning this on also shows you to them."),
+        button("I am 18 or older. Turn on", () => act({ action: "discover", on: true, adult: true }), "main"));
+    } else {
+      const search = el("input", "", ""), found = el("div", "", "");
+      search.placeholder = "Search by name";
+      const list = () => {
+        const want = search.value.trim().toLowerCase();
+        const match = state.people.filter(p => (p.name + " " + p.display).toLowerCase().includes(want));
+        found.replaceChildren(...match.map(p => person(p, p.about, button("Add", () => act({ action: "add", name: p.name }), "main"))));
+        if (!match.length) found.append(el("p", "note", want ? "No one matches that name." : "No new people yet. Invite your friends with the link above."));
+      };
+      search.oninput = list;
+      main.append(search, found, button("Hide me", () => act({ action: "discover", on: false })),
+        el("p", "note", "Don't share your address, passwords or money with people you meet here."));
+      list();
+    }
     if (state.requests.length) heading("Friend requests");
     state.requests.forEach(p => main.append(person(p, "wants to be your friend",
       button("Accept", () => act({ action: "accept", name: p.name }), "main"),
@@ -1327,10 +1354,6 @@ function openFriends(editing) {
       button("Cancel", () => act({ action: "remove", name: n })))));
     heading("Your friends (" + state.friends.length + ")");
     state.friends.forEach(p => main.append(person(p, "", button("Message", () => chat(p), "main"))));
-    heading("People you can add (18+)");
-    main.append(button(state.discover ? "Hide me" : "I am 18 or older. Show me to others", () => act({ action: "discover", on: !state.discover, adult: true })));
-    state.people.forEach(p => main.append(person(p, "", button("Add", () => act({ action: "add", name: p.name }), "main"))));
-    main.append(el("p", "note", "Don't share your address, passwords or money with people you meet here."));
     state.blocked.forEach(n => main.append(person({ name: n, emoji: "🚫", color: 0 }, "blocked", button("Unblock", () => act({ action: "unblock", name: n })))));
     if (state.reports.length) heading("Reports");
     state.reports.forEach(r => {
@@ -2229,6 +2252,7 @@ function showChat() {
   draw();
   pull();
   checkUnread();
+  setTimeout(offerInvite, 500);
 }
 
 function showLogin(message) {
@@ -2497,6 +2521,24 @@ async function sendMessage(old) {
 const greetings = ["How far?", "Ẹ n lẹ", "Sannu", "Ndewo", "Bonjour", "Hello"];
 let greeting = 0;
 if (!matchMedia("(prefers-reduced-motion: reduce)").matches) setInterval(() => { $("greet").textContent = greetings[++greeting % greetings.length]; }, 2200);
+
+// An invite link (?add=name) is remembered until the person has logged in, then offered once
+const invited = new URLSearchParams(location.search).get("add");
+if (invited && /^[a-z0-9_]{3,20}$/.test(invited)) {
+  save("invited", invited);
+  history.replaceState(null, "", location.pathname);
+}
+async function offerInvite() {
+  let name = "";
+  try { name = localStorage.getItem("invited") || ""; } catch (e) {}
+  if (!name || !token) return;
+  save("invited", "");
+  if (name === username || !confirm("Send a friend request to " + name + "?")) return;
+  try {
+    const { status, data } = await api("social", { action: "add", name });
+    alert(status === 200 ? "Friend request sent." : data.error);
+  } catch (e) { alert("No connection. Please try again."); }
+}
 
 setup();
 if (token) showChat();
