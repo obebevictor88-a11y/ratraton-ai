@@ -60,6 +60,13 @@ export default {
         await env.USERS.put("user:" + owner, JSON.stringify({ ...user, salt, hash: await sha(salt + body.newKey) }));
         return json({ ok: true });
       }
+      if (path === "/api/social") {
+        if (!(await env.SOCIAL_LIMIT.limit({ key: owner })).success) return tooFast();
+        const name = String(body.name || "").trim().toLowerCase();
+        if (body.action === "add" && !await env.USERS.get("user:" + name)) return json({ error: "No user with that name." }, 404);
+        const room = env.SOCIAL.get(env.SOCIAL.idFromName("main"));
+        return room.fetch("https://social/", { method: "POST", body: JSON.stringify({ ...body, name, me: owner, admin: owner === String(env.OWNER || "").trim().toLowerCase() }) });
+      }
       const memoryKey = "memory:" + owner;
       const memories = await env.USERS.get(memoryKey, "json") || [];
       if (path === "/api/memory") {
@@ -136,3 +143,72 @@ export default {
     }
   }
 };
+
+// Friends and messages, kept in one small database
+export class Social {
+  constructor(ctx) {
+    this.sql = ctx.storage.sql;
+    for (const table of [
+      "people (name TEXT PRIMARY KEY, discover INTEGER DEFAULT 0, banned INTEGER DEFAULT 0)",
+      "links (a TEXT, b TEXT, state TEXT, PRIMARY KEY (a, b))",
+      "blocks (a TEXT, b TEXT, PRIMARY KEY (a, b))",
+      "messages (id INTEGER PRIMARY KEY, sender TEXT, recipient TEXT, text TEXT, at INTEGER)",
+      "reports (id INTEGER PRIMARY KEY, reporter TEXT, target TEXT, reason TEXT, evidence TEXT, at INTEGER)"
+    ]) this.sql.exec("CREATE TABLE IF NOT EXISTS " + table);
+  }
+
+  async fetch(request) {
+    const { me, admin, action, name, on, adult, text, reason } = await request.json();
+    const run = (query, ...values) => this.sql.exec(query, ...values).toArray();
+    const reply = (data, status = 200) => Response.json(data, { status });
+    run("INSERT OR IGNORE INTO people (name) VALUES (?)", me);
+    const self = run("SELECT * FROM people WHERE name = ?", me)[0];
+    if (self.banned) return reply({ error: "Friends is turned off for your account." }, 403);
+    const blocked = () => run("SELECT 1 FROM blocks WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)", me, name, name, me).length > 0;
+    const friends = () => run("SELECT 1 FROM links WHERE state = 'friends' AND ((a = ? AND b = ?) OR (a = ? AND b = ?))", me, name, name, me).length > 0;
+    const unlink = () => run("DELETE FROM links WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)", me, name, name, me);
+    const block = () => { unlink(); run("INSERT OR IGNORE INTO blocks VALUES (?, ?)", me, name); };
+
+    if (action === "discover") {
+      if (on && !adult) return reply({ error: "Finding new friends is for adults (18+)." }, 403);
+      run("UPDATE people SET discover = ? WHERE name = ?", on ? 1 : 0, me);
+    } else if (action === "add") {
+      if (name === me) return reply({ error: "That is you." }, 400);
+      if (run("SELECT 1 FROM links WHERE a = ? AND state = 'pending'", me).length >= 20) return reply({ error: "Too many requests are waiting." }, 429);
+      if (!blocked() && !friends()) {
+        if (run("SELECT 1 FROM links WHERE a = ? AND b = ?", name, me).length) run("UPDATE links SET state = 'friends' WHERE a = ? AND b = ?", name, me);
+        else run("INSERT OR IGNORE INTO links VALUES (?, ?, 'pending')", me, name);
+      }
+    } else if (action === "accept") {
+      run("UPDATE links SET state = 'friends' WHERE a = ? AND b = ?", name, me);
+    } else if (action === "remove") {
+      unlink();
+    } else if (action === "block") {
+      block();
+    } else if (action === "unblock") {
+      run("DELETE FROM blocks WHERE a = ? AND b = ?", me, name);
+    } else if (action === "report") {
+      const evidence = run("SELECT text FROM messages WHERE sender = ? AND recipient = ? ORDER BY id DESC LIMIT 10", name, me);
+      run("INSERT INTO reports (reporter, target, reason, evidence, at) VALUES (?, ?, ?, ?, ?)", me, name, String(reason || "").slice(0, 300), JSON.stringify(evidence.map(m => m.text)), Date.now());
+      block();
+    } else if (action === "send" || action === "chat") {
+      if (!friends() || blocked()) return reply({ error: "You are not friends." }, 403);
+      const body = String(text || "").trim().slice(0, 500);
+      if (action === "send" && body) run("INSERT INTO messages (sender, recipient, text, at) VALUES (?, ?, ?, ?)", me, name, body, Date.now());
+      return reply({ messages: run("SELECT sender, text, at FROM messages WHERE (sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?) ORDER BY id DESC LIMIT 50", me, name, name, me).reverse() });
+    } else if (action === "ban" && admin) {
+      run("INSERT INTO people (name, banned) VALUES (?, 1) ON CONFLICT(name) DO UPDATE SET banned = 1, discover = 0", name);
+      run("DELETE FROM links WHERE a = ? OR b = ?", name, name);
+    }
+
+    const discover = run("SELECT discover FROM people WHERE name = ?", me)[0].discover === 1;
+    return reply({
+      discover,
+      friends: run("SELECT CASE WHEN a = ? THEN b ELSE a END AS name FROM links WHERE state = 'friends' AND (a = ? OR b = ?)", me, me, me).map(r => r.name),
+      requests: run("SELECT a AS name FROM links WHERE b = ? AND state = 'pending'", me).map(r => r.name),
+      people: discover ? run("SELECT name FROM people WHERE discover = 1 AND banned = 0 AND name != ? AND name NOT IN (SELECT b FROM links WHERE a = ?) AND name NOT IN (SELECT a FROM links WHERE b = ?) AND name NOT IN (SELECT b FROM blocks WHERE a = ?) AND name NOT IN (SELECT a FROM blocks WHERE b = ?) ORDER BY RANDOM() LIMIT 20", me, me, me, me, me).map(r => r.name) : [],
+      blocked: run("SELECT b AS name FROM blocks WHERE a = ?", me).map(r => r.name),
+      reports: admin ? run("SELECT reporter, target, reason, evidence FROM reports ORDER BY id DESC LIMIT 30") : []
+    });
+  }
+}
