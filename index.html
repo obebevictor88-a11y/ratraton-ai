@@ -195,6 +195,46 @@ body:has(#app:not([hidden])) #side,body:has(#app:not([hidden])) #side[hidden]{di
 #app{padding-left:290px}
 header>button[aria-label="Chat history"]{visibility:hidden}
 #tabs{max-width:460px}}
+/* Friends place */
+#social{position:fixed;inset:0;z-index:4;background:var(--bg);display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+#social>*{width:100%;max-width:640px;margin:0 auto;box-sizing:border-box}
+#social input,#social textarea{box-sizing:border-box;width:100%;min-width:0;background:var(--bg);border:1px solid var(--line);border-radius:20px;padding:9px 14px}
+#social textarea{resize:vertical}
+#social button.main{flex-shrink:0}
+.fb-head{display:flex;align-items:center;gap:8px;padding:8px 12px}
+.fb-title{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:800 21px "Bricolage Grotesque",system-ui,sans-serif}
+.fb-nav{display:flex;flex-shrink:0;border-bottom:1px solid var(--line)}
+.fb-nav button{flex:1;position:relative;display:flex;flex-direction:column;align-items:center;padding:4px 0 6px;border-radius:0;line-height:1.3;border-bottom:3px solid transparent}
+.fb-nav button.on{border-bottom-color:var(--accent);color:var(--accent)}
+.fb-nav i,.fb-count{font:700 11px/18px system-ui,sans-serif;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:#e0245e;color:#fff;text-align:center}
+.fb-nav i{position:absolute;top:2px;left:calc(50% + 6px)}
+.fb-main{flex:1;overflow-y:auto;padding:10px 12px}
+.fb-main>button{margin-bottom:8px}
+.fb-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;margin-bottom:10px}
+.fb-row{display:flex;align-items:center;gap:10px}
+.fb-words{flex:1;min-width:0}
+.fb-words .note{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#social .fb-face{flex-shrink:0;border-radius:50%;padding:0;display:flex;align-items:center;justify-content:center}
+.fb-open{cursor:pointer}
+.fb-new{border-color:var(--accent);background:var(--mine)}
+.fb-text{white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0}
+.fb-photo{display:block;width:100%;max-height:520px;object-fit:contain;border-radius:12px;margin:8px 0;background:var(--bg)}
+.fb-actions{display:flex;gap:6px;border-top:1px solid var(--line);margin-top:8px;padding-top:6px}
+.fb-actions button{flex:1}
+.fb-actions button.on{color:var(--accent);font-weight:700}
+.fb-comment{align-items:flex-start;margin:8px 0}
+.fb-bubble{background:var(--mine);border-radius:18px;padding:7px 13px;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.fb-line{display:flex;gap:6px;margin:8px 0}
+.fb-foot .fb-line{padding:0 12px}
+.fb-msg{display:flex;flex-direction:column;align-items:flex-start;margin:6px 0}
+.fb-msg .fb-bubble{max-width:80%}
+.fb-msg.mine{align-items:flex-end}
+.fb-msg.mine .fb-bubble{background:var(--accent);color:#fff}
+.fb-profile{text-align:center}
+.fb-profile .fb-face{margin:-48px auto 0;position:relative;border:4px solid var(--card)!important}
+.fb-profile h3{margin:6px 0 0}
+.fb-cover{height:96px;border-radius:12px}
+.fb-form input,.fb-form select{display:block;width:100%;margin:8px 0}
 </style>
 </head>
 <body>
@@ -835,138 +875,421 @@ function playVideo(scenes) {
   requestAnimationFrame(frame);
 }
 
+// ---------- Friends place: feed, friends, chats, notifications, profile ----------
 function openFriends(editing) {
   $("side").hidden = true;
-  const box = el("div", "", ""), top = el("div", "", ""), main = el("div", "", "");
-  box.style.cssText = "position:fixed;inset:0;z-index:4;background:var(--bg);display:flex;flex-direction:column;padding:env(safe-area-inset-top) 12px env(safe-area-inset-bottom)";
-  main.style.cssText = "flex:1;overflow-y:auto";
-  let timer = null;
-  const button = (label, action, cls) => { const b = el("button", cls || "", label); b.onclick = action; return b; };
-  const close = () => { clearInterval(timer); box.remove(); };
-  const social = async body => {
+  if ($("social")) $("social").remove();
+  const box = el("div", "", ""), head = el("div", "fb-head", ""), nav = el("div", "fb-nav", ""), main = el("div", "fb-main", ""), foot = el("div", "fb-foot", "");
+  box.id = "social";
+  box.append(head, nav, main, foot);
+  document.body.append(box);
+  const colors = ["#6d4fd8", "#1f7a8c", "#b83b5e", "#2f7d46", "#b5651d", "#3455a4"];
+  let timer = null, view = 0, state = { friends: [], requests: [], sent: [], people: [], unread: {}, blocked: [], reports: [], noteCount: 0 };
+
+  const button = (label, action, cls) => { const b = el("button", cls || "", label); b.type = "button"; b.onclick = action; return b; };
+  const close = () => { clearInterval(timer); view++; box.remove(); };
+  const social = async (body, quiet) => {
     try {
       const { status, data } = await api("social", body);
       if (status === 401) { close(); showLogin(data.error); return null; }
-      if (status !== 200) { alert(data.error); return null; }
+      if (status !== 200) { if (!quiet) alert(data.error); return null; }
+      state = data;
+      showUnread(data);
+      drawNav();
       return data;
-    } catch (e) { return null; }
-  };
-  const row = (name, ...buttons) => {
-    const r = el("div", "row", "");
-    r.style.cssText = "align-items:center;flex-wrap:wrap";
-    const label = el("span", "", name);
-    label.style.flex = "1";
-    r.append(label, ...buttons);
-    main.append(r);
+    } catch (e) {
+      if (!quiet) alert("No connection. Please try again.");
+      return null;
+    }
   };
 
-  async function home(body = {}) {
+  const title = p => p.display || p.name;
+  const ago = at => {
+    const s = (Date.now() - at) / 1000;
+    if (s < 60) return "now";
+    if (s < 3600) return Math.floor(s / 60) + "m";
+    if (s < 86400) return Math.floor(s / 3600) + "h";
+    if (s < 604800) return Math.floor(s / 86400) + "d";
+    return new Date(at).toLocaleDateString();
+  };
+  const face = (p, size) => {
+    const a = el("button", "fb-face", p.emoji);
+    a.type = "button";
+    a.setAttribute("aria-label", title(p) + "'s profile");
+    a.style.cssText = "width:" + size + "px;height:" + size + "px;font-size:" + size / 2 + "px;background:" + (colors[p.color] || colors[0]);
+    a.onclick = () => profile(p.name);
+    return a;
+  };
+  const person = (p, sub, ...buttons) => {
+    const row = el("div", "fb-card fb-row", ""), words = el("div", "fb-words", "");
+    words.append(el("b", "", title(p)), el("div", "note", sub || "@" + p.name));
+    row.append(face(p, 48), words, ...buttons);
+    return row;
+  };
+  const report = async (who, post) => {
+    const reason = prompt("What is wrong?");
+    if (reason && await social({ action: "report", name: who, post, reason })) alert("Report sent. Thank you.");
+  };
+
+  let tab = "feed";
+  const tabs = [["feed", "🏠", "Home"], ["friends", "👥", "Friends"], ["inbox", "💬", "Chats"], ["notes", "🔔", "Alerts"], ["me", "🪪", "Profile"]];
+  function drawNav() {
+    const counts = { friends: state.requests.length, inbox: Object.values(state.unread).reduce((a, b) => a + b, 0), notes: state.noteCount };
+    nav.replaceChildren(...tabs.map(([key, icon, label]) => {
+      const b = button("", () => go(key), key === tab ? "on" : "");
+      b.append(el("span", "", icon), el("small", "", label));
+      if (counts[key]) b.append(el("i", "", counts[key] > 99 ? "99+" : counts[key]));
+      return b;
+    }));
+  }
+  // Every screen change gets a new number, so a slow reply can't draw over a newer screen
+  function screen(key) {
     clearInterval(timer);
-    main.style.textAlign = "";
-    const data = await social(body);
-    if (!data) return;
-    top.replaceChildren(button("✕ Close", close));
-    const input = el("input", "", "");
-    input.placeholder = "Friend's username";
-    input.autocapitalize = "none";
-    const mineButton = button("🪪 Create profile", () => profile(username), "main");
-    social({ action: "profile" }).then(d => { if (d && d.profile.display) mineButton.textContent = d.profile.emoji + " Edit profile"; });
-    main.replaceChildren(mineButton, el("h3", "", "Friends"), input, button("Send request", () => home({ action: "add", name: input.value }), "main"));
-    data.requests.forEach(n => row(n + " wants to be friends", button("Profile", () => profile(n)), button("Accept", () => home({ action: "accept", name: n })), button("Ignore", () => home({ action: "remove", name: n }))));
-    data.friends.forEach(n => row(data.unread[n] ? n + " (" + data.unread[n] + " new)" : n, button("Profile", () => profile(n)), button("Message", () => chat(n), "main")));
-    showUnread(data);
-    main.append(el("h3", "", "Find new friends (18+)"));
-    main.append(button(data.discover ? "Hide me" : "I am 18 or older. Show me to others", () => home({ action: "discover", on: !data.discover, adult: true })));
-    data.people.forEach(n => row(n, button("Profile", () => profile(n)), button("Add", () => home({ action: "add", name: n }))));
-    main.append(el("p", "note", "Don't share your address, passwords or money with people you meet here."));
-    data.blocked.forEach(n => row("Blocked: " + n, button("Unblock", () => home({ action: "unblock", name: n }))));
-    data.reports.forEach(r => row(r.reporter + " reported " + r.target + ": " + r.reason + " " + r.evidence, button("Ban " + r.target, () => { if (confirm("Ban " + r.target + "?")) home({ action: "ban", name: r.target }); })));
+    tab = key;
+    foot.replaceChildren();
+    nav.hidden = false;
+    head.replaceChildren(el("b", "fb-title", "Friends place"), button("✕", close));
+    main.replaceChildren(el("p", "note", "Loading…"));
+    main.scrollTop = 0;
+    drawNav();
+    return ++view;
+  }
+  function go(key) {
+    ({ feed, friends: friendsTab, inbox, notes, me: () => profile(username) })[key]();
   }
 
-  function chat(name) {
-    const log = el("div", "", ""), input = el("input", "", "");
-    input.placeholder = "Message";
-    input.maxLength = 500;
-    input.style.flex = "1";
-    let last = "";
-    const load = async body => {
-      const data = await social({ action: "chat", name, ...body });
-      if (!data) return clearInterval(timer);
-      const key = JSON.stringify(data.messages);
-      if (key === last) return true;
-      last = key;
-      log.replaceChildren(...data.messages.map(m => el("div", "message " + (m.sender === username ? "user" : ""), m.text)));
-      main.scrollTop = main.scrollHeight;
-      return true;
+  // ----- Posts -----
+  function postCard(p) {
+    const card = el("article", "fb-card", "");
+    const draw = () => {
+      const mine = p.by.name === username;
+      const top = el("div", "fb-row", ""), words = el("div", "fb-words", "");
+      words.append(el("b", "", title(p.by)), el("div", "note", ago(p.at)));
+      top.append(face(p.by, 40), words, mine
+        ? button("🗑", async () => { if (confirm("Delete this post?") && await social({ action: "deletePost", post: p.id })) card.remove(); })
+        : button("⚑", () => report(p.by.name, p.id)));
+      top.lastChild.setAttribute("aria-label", mine ? "Delete post" : "Report post");
+      card.replaceChildren(top);
+      if (p.text) card.append(el("p", "fb-text", p.text));
+      if (p.photo) {
+        const img = el("img", "fb-photo", "");
+        img.src = "/img/" + p.photo;
+        img.alt = "Photo from " + title(p.by);
+        img.loading = "lazy";
+        card.append(img);
+      }
+      const update = async body => {
+        const data = await social({ post: p.id, ...body });
+        if (!data) return false;
+        p = data.post;
+        draw();
+        return true;
+      };
+      const list = el("div", "", ""), input = el("input", "", ""), line = el("div", "fb-line", "");
+      input.placeholder = "Write a comment…";
+      input.maxLength = 500;
+      const send = async () => {
+        const text = input.value.trim();
+        if (!text) return;
+        input.value = "";
+        if (!await update({ action: "comment", text })) input.value = text;
+      };
+      input.onkeydown = e => { if (e.key === "Enter" && !e.isComposing) send(); };
+      line.append(input, button("Send", send));
+      p.comments.forEach(c => {
+        const item = el("div", "fb-row fb-comment", ""), bubble = el("div", "fb-bubble", "");
+        bubble.append(el("b", "", title(c.by)), el("div", "", c.text), el("small", "note", ago(c.at)));
+        item.append(face(c.by, 30), bubble);
+        if (mine || c.by.name === username) item.append(button("✕", () => { if (confirm("Delete this comment?")) update({ action: "deleteComment", comment: c.id }); }));
+        list.append(item);
+      });
+      const bar = el("div", "fb-actions", "");
+      const like = button((p.liked ? "❤️ Liked" : "🤍 Like") + (p.likes ? " · " + p.likes : ""), () => update({ action: "like" }), p.liked ? "on" : "");
+      like.setAttribute("aria-pressed", p.liked);
+      bar.append(like, button("💬 Comment" + (p.comments.length ? " · " + p.comments.length : ""), () => input.focus()));
+      card.append(bar, list, line);
     };
-    const send = async () => {
+    draw();
+    return card;
+  }
+
+  // Shrinks a photo on the phone before upload (this also drops location data)
+  async function shrink(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      for (const [max, quality] of [[1280, 0.8], [1080, 0.7], [800, 0.6]]) {
+        const scale = Math.min(1, max / Math.max(img.width, img.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const pen = canvas.getContext("2d");
+        pen.fillStyle = "#fff";
+        pen.fillRect(0, 0, canvas.width, canvas.height);
+        pen.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const data = canvas.toDataURL("image/jpeg", quality);
+        if (data.length <= 700000) return data;
+      }
+      return "";
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  function composer() {
+    const card = el("div", "fb-card", ""), text = el("textarea", "", ""), preview = el("img", "fb-photo", ""), file = el("input", "", "");
+    let picture = "";
+    text.placeholder = "What's on your mind?";
+    text.maxLength = 2000;
+    text.rows = 2;
+    preview.hidden = true;
+    preview.alt = "Photo to post";
+    file.type = "file";
+    file.accept = "image/*";
+    file.hidden = true;
+    file.onchange = async () => {
+      try { picture = file.files[0] ? await shrink(file.files[0]) : ""; } catch (e) { picture = ""; }
+      if (file.files[0] && !picture) alert("That photo could not be used.");
+      if (picture) preview.src = picture;
+      preview.hidden = !picture;
+    };
+    const post = button("Post", async () => {
+      if (!text.value.trim() && !picture) return;
+      post.disabled = true;
+      post.textContent = "Posting…";
+      if (await social({ action: "post", text: text.value, photo: picture })) return feed();
+      post.disabled = false;
+      post.textContent = "Post";
+    }, "main");
+    const bar = el("div", "fb-actions", "");
+    bar.append(button("📷 Photo", () => file.click()), post);
+    card.append(text, preview, file, bar);
+    return card;
+  }
+
+  async function feed() {
+    const now = screen("feed");
+    const data = await social({ action: "feed" });
+    if (now !== view) return;
+    if (!data) return main.replaceChildren(button("Try again", feed, "main"));
+    main.replaceChildren(composer(), ...data.feed.map(postCard));
+    if (!data.feed.length) main.append(el("p", "note", "No posts yet. Write the first one, or add friends to see theirs."));
+  }
+
+  // ----- Friends -----
+  async function friendsTab() {
+    const now = screen("friends");
+    const data = await social({});
+    if (now !== view) return;
+    if (!data) return main.replaceChildren(button("Try again", friendsTab, "main"));
+    drawFriends();
+  }
+
+  function drawFriends() {
+    const act = async body => {
+      const now = view;
+      if (await social(body) && now === view) drawFriends();
+    };
+    const line = el("div", "fb-line", ""), input = el("input", "", "");
+    input.placeholder = "Friend's username";
+    input.autocapitalize = "none";
+    const add = () => { if (input.value.trim()) act({ action: "add", name: input.value }); };
+    input.onkeydown = e => { if (e.key === "Enter") add(); };
+    line.append(input, button("Add friend", add, "main"));
+    main.replaceChildren(line);
+    const heading = text => main.append(el("h3", "", text));
+    if (state.requests.length) heading("Friend requests");
+    state.requests.forEach(p => main.append(person(p, "wants to be your friend",
+      button("Accept", () => act({ action: "accept", name: p.name }), "main"),
+      button("Ignore", () => act({ action: "remove", name: p.name })))));
+    if (state.sent.length) heading("Requests you sent");
+    state.sent.forEach(n => main.append(person({ name: n, emoji: "🙂", color: 0 }, "waiting for them to accept",
+      button("Cancel", () => act({ action: "remove", name: n })))));
+    heading("Your friends (" + state.friends.length + ")");
+    state.friends.forEach(p => main.append(person(p, "", button("Message", () => chat(p), "main"))));
+    heading("People you can add (18+)");
+    main.append(button(state.discover ? "Hide me" : "I am 18 or older. Show me to others", () => act({ action: "discover", on: !state.discover, adult: true })));
+    state.people.forEach(p => main.append(person(p, "", button("Add", () => act({ action: "add", name: p.name }), "main"))));
+    main.append(el("p", "note", "Don't share your address, passwords or money with people you meet here."));
+    state.blocked.forEach(n => main.append(person({ name: n, emoji: "🚫", color: 0 }, "blocked", button("Unblock", () => act({ action: "unblock", name: n })))));
+    if (state.reports.length) heading("Reports");
+    state.reports.forEach(r => {
+      const card = el("div", "fb-card", "");
+      card.append(el("p", "", r.reporter + " reported " + r.target + ": " + r.reason), el("p", "note", r.evidence));
+      const found = r.evidence.match(/^Post (\d+):/);
+      if (found) card.append(button("View post", () => onePost(Number(found[1]))), button("Delete post", () => { if (confirm("Delete this post?")) act({ action: "deletePost", post: Number(found[1]) }); }));
+      card.append(button("Ban " + r.target, () => { if (confirm("Ban " + r.target + "?")) act({ action: "ban", name: r.target }); }));
+      main.append(card);
+    });
+  }
+
+  // ----- Chats -----
+  async function inbox() {
+    const now = screen("inbox");
+    const data = await social({});
+    if (now !== view) return;
+    if (!data) return main.replaceChildren(button("Try again", inbox, "main"));
+    const draw = () => {
+      main.replaceChildren(...state.friends.map(p => {
+        const count = state.unread[p.name];
+        const last = p.message ? (p.message.sender === username ? "You: " : "") + p.message.text + " · " + ago(p.message.at) : "Say hello 👋";
+        const row = person(p, last);
+        row.classList.add("fb-open");
+        if (count) { row.classList.add("fb-new"); row.append(el("i", "fb-count", count)); }
+        row.onclick = () => chat(p);
+        row.firstChild.onclick = null;
+        return row;
+      }));
+      if (!state.friends.length) main.append(el("p", "note", "Add a friend first, then you can chat."));
+    };
+    draw();
+    timer = setInterval(async () => { if (!document.hidden && await social({}, true) && now === view) draw(); }, 8000);
+  }
+
+  function chat(friend) {
+    const now = screen("inbox"), name = friend.name;
+    nav.hidden = true;
+    head.replaceChildren(button("←", inbox), face(friend, 36), el("b", "fb-title", title(friend)),
+      button("Block", () => { if (confirm("Block " + name + "?")) social({ action: "block", name }).then(d => { if (d) friendsTab(); }); }),
+      button("Report", () => report(name)));
+    const log = el("div", "fb-log", ""), waiting = el("div", "fb-log", ""), line = el("div", "fb-line", ""), input = el("input", "", "");
+    input.placeholder = "Message";
+    input.maxLength = 2000;
+    main.replaceChildren(log, waiting);
+    let last = "";
+    const show = data => {
+      if (now !== view) return;
+      const key = JSON.stringify([data.messages, data.seenAt]);
+      if (key === last) return;
+      const atBottom = !last || main.scrollHeight - main.scrollTop - main.clientHeight < 80;
+      last = key;
+      const newestMine = [...data.messages].reverse().find(m => m.sender === username);
+      log.replaceChildren(...data.messages.map(m => {
+        const mine = m.sender === username;
+        const item = el("div", "fb-msg" + (mine ? " mine" : ""), "");
+        item.append(el("div", "fb-bubble", m.text));
+        const status = m === newestMine ? (data.seenAt >= m.at ? " · ✓✓ Seen" : " · ✓ Sent") : "";
+        item.append(el("small", "note", new Date(m.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + status));
+        return item;
+      }));
+      if (!data.messages.length) log.append(el("p", "note", "No messages yet. Say hello 👋"));
+      if (atBottom) main.scrollTop = main.scrollHeight;
+    };
+    const deliver = async (text, item) => {
+      const status = item.lastChild;
+      status.textContent = "Sending…";
+      item.onclick = null;
+      const data = await social({ action: "send", name, text }, true);
+      if (data) { item.remove(); show(data); main.scrollTop = main.scrollHeight; return; }
+      status.textContent = "⚠ Not sent. Tap to try again.";
+      item.onclick = () => deliver(text, item);
+    };
+    const send = () => {
       const text = input.value.trim();
       if (!text) return;
       input.value = "";
-      if (!await load({ action: "send", text })) input.value = text;
+      const item = el("div", "fb-msg mine", "");
+      item.append(el("div", "fb-bubble", text), el("small", "note", ""));
+      waiting.append(item);
+      main.scrollTop = main.scrollHeight;
+      deliver(text, item);
     };
-    const line = el("div", "", "");
-    line.style.cssText = "display:flex;gap:6px";
+    input.onkeydown = e => { if (e.key === "Enter" && !e.isComposing) send(); };
     line.append(input, button("Send", send, "main"));
-    top.replaceChildren(button("← Back", () => { line.remove(); home(); }), button(name, () => { line.remove(); profile(name); }),
-      button("Block", () => { if (confirm("Block " + name + "?")) { line.remove(); home({ action: "block", name }); } }),
-      button("Report", () => { const reason = prompt("What happened?"); if (reason) { line.remove(); home({ action: "report", name, reason }); } }));
-    main.replaceChildren(log);
-    box.append(line);
-    clearInterval(timer);
-    load({});
-    timer = setInterval(() => { if (!document.hidden) load({}); }, 8000);
+    foot.replaceChildren(line);
+    const load = async quiet => {
+      const data = await social({ action: "chat", name }, quiet);
+      if (data) show(data);
+      else if (!quiet && now === view) inbox();
+    };
+    load(false);
+    timer = setInterval(() => { if (!document.hidden) load(true); }, 4000);
   }
 
-  const colors = ["#6d4fd8", "#1f7a8c", "#b83b5e", "#2f7d46", "#b5651d", "#3455a4"];
+  // ----- Notifications -----
+  async function onePost(id) {
+    const now = screen("notes");
+    const data = await social({ action: "viewPost", post: id });
+    if (now !== view) return;
+    if (!data) return notes();
+    head.prepend(button("←", notes));
+    main.replaceChildren(postCard(data.post));
+  }
+
+  async function notes() {
+    const now = screen("notes");
+    const data = await social({ action: "notes" });
+    if (now !== view) return;
+    if (!data) return main.replaceChildren(button("Try again", notes, "main"));
+    const words = { like: "liked your post", comment: "commented on your post", accept: "accepted your friend request" };
+    main.replaceChildren(...data.notes.map(n => {
+      const row = person(n.by, words[n.kind] + " · " + ago(n.at));
+      row.classList.add("fb-open");
+      if (n.fresh) row.classList.add("fb-new");
+      row.onclick = () => n.post ? onePost(n.post) : profile(n.by.name);
+      row.firstChild.onclick = null;
+      return row;
+    }));
+    if (!data.notes.length) main.append(el("p", "note", "Nothing new yet."));
+  }
+
+  // ----- Profile -----
   async function profile(name) {
-    clearInterval(timer);
+    const mine = name === username;
+    const now = screen(mine ? "me" : "friends");
     const data = await social({ action: "profile", name });
-    if (!data) return;
-    const p = data.profile, mine = p.name === username;
-    const avatar = el("div", "", p.emoji);
-    avatar.style.cssText = "width:96px;height:96px;border-radius:50%;margin:16px auto;display:flex;align-items:center;justify-content:center;font-size:48px";
-    avatar.style.background = colors[p.color] || colors[0];
-    top.replaceChildren(button("← Back", () => home()));
-    main.replaceChildren(avatar);
-    main.style.textAlign = "center";
-    if (!mine) {
-      main.append(el("h3", "", p.display || p.name), el("p", "note", "@" + p.name), el("p", "", p.about),
-        button("Block", () => { if (confirm("Block " + p.name + "?")) home({ action: "block", name: p.name }); }),
-        button("Report", () => { const reason = prompt("What is wrong?"); if (reason) home({ action: "report", name: p.name, reason }); }));
-      return;
+    if (now !== view) return;
+    if (!data) return friendsTab();
+    const p = data.profile;
+    const top = el("div", "fb-card fb-profile", ""), cover = el("div", "fb-cover", ""), avatar = face(p, 96);
+    cover.style.background = "linear-gradient(135deg," + (colors[p.color] || colors[0]) + ",#3fc8ff)";
+    avatar.onclick = null;
+    top.append(cover, avatar, el("h3", "", title(p)), el("div", "note", "@" + p.name), el("p", "", p.about));
+    main.replaceChildren(top);
+    if (mine) {
+      top.append(button("✏️ Edit profile", () => editProfile(p), "main"));
+      main.append(composer());
+    } else {
+      if (data.isFriend) top.append(button("💬 Message", () => chat(p), "main"),
+        button("Unfriend", () => { if (confirm("Remove " + p.name + " from your friends?")) social({ action: "remove", name: p.name }).then(d => { if (d) friendsTab(); }); }));
+      else if (state.sent.includes(p.name)) top.append(el("p", "note", "Friend request sent."));
+      else top.append(button("➕ Add friend", () => social({ action: "add", name: p.name }).then(d => { if (d) profile(p.name); }), "main"));
+      top.append(button("Block", () => { if (confirm("Block " + p.name + "?")) social({ action: "block", name: p.name }).then(d => { if (d) friendsTab(); }); }),
+        button("Report", () => report(p.name)));
     }
+    main.append(...data.posts.map(postCard));
+  }
+
+  function editProfile(p) {
+    screen("me");
     const field = (hint, value, max) => {
       const input = el("input", "", "");
       input.placeholder = hint;
       input.value = value;
       input.maxLength = max;
-      input.style.cssText = "width:100%;margin:6px 0";
       return input;
     };
-    const display = field("Display name", p.display, 30), about = field("About me", p.about, 150);
     const pick = (options, value) => {
       const list = document.createElement("select");
       options.forEach(([v, text]) => list.add(new Option(text, v)));
       list.value = value;
-      list.style.margin = "4px";
       return list;
     };
+    const card = el("div", "fb-card fb-form", "");
+    const display = field("Display name", p.display, 30), about = field("About me", p.about, 150);
     const emoji = pick(["🙂", "😎", "🎨", "🎬", "⚽", "🎮", "🎵", "📚", "🚀", "🦁"].map(x => [x, x]), p.emoji);
     const color = pick(["Purple", "Teal", "Pink", "Green", "Orange", "Blue"].map((x, i) => [i, x]), p.color);
-    const note = el("p", "note", "Friends can see this. Don't include your address, phone number or school.");
-    main.append(display, about, emoji, color, note, button("Save profile", async () => {
-      if (await social({ action: "saveProfile", display: display.value, about: about.value, emoji: emoji.value, color: Number(color.value) })) {
-        note.textContent = "Saved.";
-        avatar.textContent = emoji.value;
-        avatar.style.background = colors[color.value];
-      }
-    }, "main"));
+    card.append(display, about, emoji, color, el("p", "note", "Friends can see this. Don't include your address, phone number or school."),
+      button("Save profile", async () => {
+        if (await social({ action: "saveProfile", display: display.value, about: about.value, emoji: emoji.value, color: Number(color.value) })) profile(username);
+      }, "main"),
+      button("Cancel", () => profile(username)));
+    main.replaceChildren(card);
   }
 
-  box.append(top, main);
-  document.body.append(box);
-  if (editing) profile(username); else home();
+  if (editing) profile(username); else feed();
 }
 
 function pref(key) {
@@ -1125,7 +1448,7 @@ function format(node, text) {
 
 // Red dot for new messages and friend requests, checked while the app is open
 function showUnread(data) {
-  const count = Object.values(data.unread || {}).reduce((a, b) => a + b, 0) + (data.requests || []).length;
+  const count = Object.values(data.unread || {}).reduce((a, b) => a + b, 0) + (data.requests || []).length + (data.noteCount || 0);
   document.querySelector('[aria-label="Chat history"]').classList.toggle("alert", count > 0);
   const friends = document.querySelector('[onclick="openFriends(false)"]');
   friends.textContent = count ? "👥 Friends (" + count + " new)" : "👥 Friends";
