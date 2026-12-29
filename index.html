@@ -831,7 +831,7 @@ async function makeImage(prompt) {
     if (data.url) {
       const md = "![Generated image](" + data.url + ")\n\n*" + prompt + "*";
       if (!current) { current = { title: "Image: " + prompt.slice(0, 30), messages: [] }; chats.unshift(current); }
-      current.messages.push({ role: "user", content: "🎨 " + prompt }, { role: "assistant", content: md });
+      current.messages.push({ role: "user", content: "🎨 " + prompt }, { role: "assistant", content: md, at: Date.now() });
       current.messages = current.messages.slice(-100);
       store();
       draw();
@@ -882,15 +882,74 @@ async function checkUnread() {
 setInterval(checkUnread, 30000);
 document.addEventListener("visibilitychange", checkUnread);
 
+// ---------- Buttons under each answer ----------
+const ICONS = {
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+  speak: '<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15 9a4 4 0 0 1 0 6M18 6a8 8 0 0 1 0 12"/>',
+  up: '<path d="M7 10v10H4V10zM7 10l4-7c2 0 3 1 2.500 3L13 9h5c1.500 0 2.500 1 2 2.500l-2 7c-.3 1-1 1.500-2 1.500H7"/>',
+  down: '<path d="M17 14V4h3v10zM17 14l-4 7c-2 0-3-1-2.500-3L11 15H6c-1.500 0-2.500-1-2-2.500l2-7C6.300 4.500 7 4 8 4h9"/>',
+  retry: '<path d="M20 8a8 8 0 0 0-14-2L4 8M4 3v5h5M4 16a8 8 0 0 0 14 2l2-2M20 21v-5h-5"/>',
+  done: '<path d="m5 12 5 5 9-10"/>'
+};
+const svg = name => '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + ICONS[name] + '</svg>';
+
+function iconButton(name, label, action) {
+  const b = el("button", "note", "");
+  b.innerHTML = svg(name);
+  b.setAttribute("aria-label", label);
+  b.style.padding = "8px";
+  b.onclick = () => action(b);
+  return b;
+}
+
+function ago(at) {
+  const min = Math.floor((Date.now() - at) / 60000);
+  const say = (n, word) => n + " " + word + (n === 1 ? "" : "s") + " ago";
+  if (min < 1) return "just now";
+  if (min < 60) return say(min, "minute");
+  if (min < 1440) return say(Math.floor(min / 60), "hour");
+  return say(Math.floor(min / 1440), "day");
+}
+setInterval(() => document.querySelectorAll("[data-at]").forEach(n => n.textContent = ago(Number(n.dataset.at))), 30000);
+
+function actions(m, node) {
+  const row = el("div", "acts", "");
+  row.style.cssText = "display:flex;align-items:center;flex-wrap:wrap;margin-top:6px";
+  const copy = iconButton("copy", "Copy", async b => {
+    try {
+      await navigator.clipboard.writeText(m.content);
+      b.innerHTML = svg("done");
+      setTimeout(() => b.innerHTML = svg("copy"), 1500);
+    } catch (e) {}
+  });
+  const speak = iconButton("speak", "Read aloud", () => {
+    if (!window.speechSynthesis) return;
+    if (speechSynthesis.speaking) return speechSynthesis.cancel();
+    const text = (node.querySelector(".md") || node).cloneNode(true);
+    text.querySelectorAll("pre,button,.acts").forEach(x => x.remove());
+    speechSynthesis.speak(new SpeechSynthesisUtterance(text.textContent.slice(0, 4000)));
+  });
+  const votes = ["up", "down"].map(v => iconButton(v, v === "up" ? "Good answer" : "Bad answer", () => {
+    m.vote = m.vote === v ? undefined : v;
+    paint();
+    store();
+  }));
+  const paint = () => votes.forEach((b, i) => b.style.color = m.vote === ["up", "down"][i] ? "var(--accent)" : "");
+  paint();
+  row.append(copy, speak, ...votes);
+  if (m.at) {
+    const time = el("span", "note", ago(m.at));
+    time.dataset.at = m.at;
+    time.style.marginLeft = "8px";
+    row.append(time);
+  }
+  return row;
+}
+
 function bubble(m) {
   const node = el("div", "message " + (m.role === "user" ? "user" : "ai"), m.content);
   if (m.role !== "user") {
     format(node, m.content);
-    const copy = el("button", "note", "Copy");
-    copy.onclick = async () => {
-      try { await navigator.clipboard.writeText(m.content); copy.textContent = "Copied"; } catch (e) {}
-    };
-    node.append(copy);
     const save1 = el("button", "note", "⬇ Download answer");
     save1.onclick = () => download("answer.txt", m.content);
     node.append(save1);
@@ -918,6 +977,7 @@ function bubble(m) {
       view.onclick = () => preview(page[1]);
       node.append(view);
     }
+    node.append(actions(m, node));
   }
   return node;
 }
@@ -926,7 +986,7 @@ const keep = () => save("chats:" + username, JSON.stringify(chats.slice(0, 30)))
 const store = () => { keep(); push(); };
 
 // Chats are also saved to the account. "synced" notes what the server already has.
-const mark = c => c.title + "|" + c.messages.length + "|" + (c.messages.at(-1)?.content.length || 0);
+const mark = c => c.title + "|" + c.messages.length + "|" + (c.messages.at(-1)?.content.length || 0) + c.messages.map(m => m.vote || "").join("");
 const gone = () => { try { return JSON.parse(localStorage.getItem("gone:" + username)) || []; } catch (e) { return []; } };
 let syncing = Promise.resolve();
 
@@ -989,9 +1049,8 @@ function draw() {
     const asked = current.messages[i - 1];
     // Retry only the last answer, and not ones that had a photo or saved a memory
     if (i === current.messages.length - 1 && m.role === "assistant" && asked && !/^(📷|🎬|\s*(please\s+)?remember\b)/i.test(asked.content)) {
-      const again = el("button", "note", "↻ Retry");
-      again.onclick = retry;
-      node.append(again);
+      const row = node.querySelector(".acts");
+      row.insertBefore(iconButton("retry", "Try again", retry), row.children[4] || null);
     }
     $("chat").append(node);
   });
@@ -1130,7 +1189,7 @@ async function sendMessage(old) {
   const history = current ? current.messages.slice(-12) : [];
   if (!current) $("chat").textContent = "";
   $("chat").append(el("div", "message user", shown));
-  const reply = el("div", "message ai", "Thinking...");
+  const reply = el("div", "message ai", /smart|pro/.test($("model").value) ? "Thinking and checking..." : "Thinking...");
   $("chat").append(reply);
   $("chat").scrollTop = $("chat").scrollHeight;
   if (!old) $("question").value = "";
@@ -1153,7 +1212,7 @@ async function sendMessage(old) {
     if (data.reply) {
       if (!current) { current = { title: shown.slice(0, 40), messages: [] }; chats.unshift(current); }
       answered = true;
-      current.messages.push({ role: "user", content: shown }, { role: "assistant", content: data.reply });
+      current.messages.push({ role: "user", content: shown }, { role: "assistant", content: data.reply, at: Date.now() });
       current.messages = current.messages.slice(-100);
       store();
       if (image) clearPhoto();
