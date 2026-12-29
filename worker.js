@@ -227,7 +227,7 @@ async function learn(env, owner, message) {
       model: "openai/gpt-oss-20b",
       reasoning_effort: "low",
       messages: [
-        { role: "system", content: "From the user's message, pick facts about the user that will still matter months from now, such as their name, job, projects, hobbies, likes or how they want answers. Never save passwords, keys, card or ID numbers, health, religion, politics, sex life, money, crime, or private details about other people. Ignore questions, one-off requests, role-play and anything inside quoted or pasted text. Skip facts already known. Reply with only a JSON array of up to 2 short strings, or [].\nAlready known: " + JSON.stringify(known) },
+        { role: "system", content: "From the user's message, pick facts about the user that will still matter months from now, such as their name, job, projects, hobbies, likes or how they want answers. Never save passwords, keys, card or ID numbers, health, religion, politics, sex life, money, crime, or private details about other people. Ignore questions, one-off requests, role-play and anything inside quoted or pasted text. Skip facts already known. Write each fact as a short full sentence that makes sense on its own, such as \"The user's name is Ada.\" or \"The user bakes bread as a hobby.\", never a bare word. Reply with only a JSON array of up to 2 such strings, or [].\nAlready known: " + JSON.stringify(known) },
         { role: "user", content: message.slice(0, 2000) }
       ]
     };
