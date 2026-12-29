@@ -284,6 +284,9 @@ header>button[aria-label="Chat history"]{visibility:hidden}
 .tiles5 i:only-child,.tiles5 i:nth-child(3){background:#2a78d6}
 :root[data-theme="dark"]{--bg:#0b0b0b;--side:#141414;--card:#222;--mine:#333;--line:#3a3a3a;--dim:#b4b2ab}
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0b0b0b;--side:#141414;--card:#222;--mine:#333;--line:#3a3a3a;--dim:#b4b2ab}}
+#page .rules{width:100%;padding:12px 14px;border-radius:16px;border:1px solid var(--line);background:var(--card);resize:vertical}
+#page .rules+button{align-self:flex-end;margin:8px 0 16px}
+#page .cta{margin-bottom:8px}
 </style>
 </head>
 <body>
@@ -419,6 +422,7 @@ async function api(path, body) {
 
 // Streaming chat – returns the full reply text and updates the UI live
 async function streamChat(body, onDelta) {
+  body = { ...body, project: projectNote() };
   const response = await fetch("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
@@ -1897,11 +1901,32 @@ function newProject() {
   box.insertBefore(input, box.lastChild);
   input.focus();
 }
+// Instructions are kept on this device, one set for each project
+let pendingProject = "";
+const projectRules = () => { try { return JSON.parse(localStorage.getItem("projectRules:" + username)) || {}; } catch (e) { return {}; } };
+function projectNote() {
+  const name = current ? projects()[current.id] : pendingProject;
+  return (name && projectRules()[name]) || "";
+}
+
 function openProject(name) {
   const page = showPage(null), map = projects();
   const back = el("button", "back", "‹ Projects");
   back.onclick = openProjects;
   page.append(back, el("h2", "", name));
+  const rules = el("textarea", "rules", ""), keepRules = el("button", "main", "Save instructions");
+  rules.rows = 4;
+  rules.maxLength = 1500;
+  rules.placeholder = "Tell RATRATON how to work in this project. Example: I sell skincare in Lagos. Keep answers short and use naira.";
+  rules.value = projectRules()[name] || "";
+  keepRules.onclick = () => {
+    save("projectRules:" + username, JSON.stringify({ ...projectRules(), [name]: rules.value.trim() }));
+    keepRules.textContent = "Saved";
+  };
+  rules.oninput = () => { keepRules.textContent = "Save instructions"; };
+  const fresh = el("button", "cta", "New chat in this project");
+  fresh.onclick = () => { if (busy) return; newChat(); pendingProject = name; $("question").focus(); };
+  page.append(rules, keepRules, fresh, el("h3", "", "Chats"));
   const inside = chats.filter(c => map[c.id] === name), outside = chats.filter(c => map[c.id] !== name);
   inside.forEach(c => row(page, "chat", c.title, "Open chat", () => openChat(c)));
   if (!inside.length) page.append(el("p", "note", "No chats in this project yet."));
@@ -2053,6 +2078,7 @@ function showLogin(message) {
 
 function newChat() {
   if (busy) return;
+  pendingProject = "";
   leavePage();
   current = null;
   clearPhoto();
@@ -2159,7 +2185,15 @@ async function sendMessage(old) {
     }
     if (status === 401) showLogin(data.error);
     if (data.reply) {
-      if (!current) { current = { title: shown.slice(0, 40), messages: [] }; chats.unshift(current); }
+      if (!current) {
+        current = { title: shown.slice(0, 40), messages: [] };
+        chats.unshift(current);
+        if (pendingProject) {
+          current.id = Date.now().toString(36) + Math.random().toString(36).slice(2);
+          save("projects:" + username, JSON.stringify({ ...projects(), [current.id]: pendingProject }));
+          pendingProject = "";
+        }
+      }
       answered = true;
       current.messages.push({ role: "user", content: shown }, { role: "assistant", content: data.reply, at: Date.now() });
       current.messages = current.messages.slice(-100);
