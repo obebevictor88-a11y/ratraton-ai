@@ -180,6 +180,12 @@ function calculate(text) {
   const v = sum(); if (i !== t.length) throw 0; return v;
 }
 
+// Search by itself when a question needs fresh facts
+function needsSearch(text) {
+  if (text.length > 400 || text.includes("```")) return false;
+  return /\b(today|tonight|yesterday|latest|recent(ly)?|news|headlines|right now|this (week|month|year)|price of|how much is|exchange rate|(dollar|pound|euro) (rate|to naira)|weather|live score|fixtures?|who won|who is the (current |new )?(president|governor|minister|ceo|coach)|current (price|rate|president|governor)|202[6-9])\b/i.test(text);
+}
+
 async function runTool(name, args, env, owner, memories) {
   try {
     if (name === "web_search") {
@@ -526,7 +532,8 @@ export default {
       // ---------- Non-agent path ----------
       if (!useAgent) {
         let found = "", sources = [];
-        if (body.web === true && message && env.TAVILY_API_KEY) {
+        if ((body.web === true || (!image && !doc && needsSearch(message))) && message && env.TAVILY_API_KEY) {
+          // If search fails, still answer without it
           const search = await fetch("https://api.tavily.com/search", {
             method: "POST",
             headers: { "Authorization": "Bearer " + env.TAVILY_API_KEY, "Content-Type": "application/json" },
@@ -536,8 +543,8 @@ export default {
               max_results: 4,
               ...(/\b(news|today|latest|headlines)\b/i.test(query) ? { topic: "news", time_range: "week" } : {})
             })
-          });
-          if (search.ok) {
+          }).catch(() => null);
+          if (search?.ok) {
             const results = (await search.json()).results || [];
             sources = results.map(r => r.url);
             found = "\n\nToday is " + new Date().toDateString() + ". Use these web results where relevant:\n" +
