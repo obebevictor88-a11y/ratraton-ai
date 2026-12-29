@@ -747,6 +747,10 @@ export class Social {
       "comments (id INTEGER PRIMARY KEY, post INTEGER, author TEXT, text TEXT, at INTEGER)",
       "notes (id INTEGER PRIMARY KEY, owner TEXT, actor TEXT, kind TEXT, post INTEGER, at INTEGER, read INTEGER DEFAULT 0)"
     ]) this.sql.exec("CREATE TABLE IF NOT EXISTS " + table);
+    // Added for comment replies. The error on a second run means the column already exists.
+    for (const column of ["parent INTEGER DEFAULT 0", "replyTo TEXT DEFAULT ''"]) {
+      try { this.sql.exec("ALTER TABLE comments ADD COLUMN " + column); } catch (e) {}
+    }
   }
 
   async saveChats(request) {
@@ -770,7 +774,7 @@ export class Social {
 
   async fetch(request) {
     if (request.url.endsWith("/chats")) return this.saveChats(request);
-    const { me, admin, action, name, on, adult, text, reason, display, about, emoji, color, post, comment, photoId } = await request.json();
+    const { me, admin, action, name, on, adult, text, reason, display, about, emoji, color, post, comment, photoId, replyComment } = await request.json();
     const run = (query, ...values) => this.sql.exec(query, ...values).toArray();
     const reply = (data, status = 200) => Response.json(data, { status });
     run("INSERT OR IGNORE INTO people (name) VALUES (?)", me);
@@ -801,9 +805,9 @@ export class Social {
       id: row.id, text: row.text, photo: row.photo, at: row.at, by: card(row.author),
       likes: run("SELECT COUNT(*) AS n FROM likes WHERE post = ?", row.id)[0].n,
       liked: run("SELECT 1 FROM likes WHERE post = ? AND name = ?", row.id, me).length > 0,
-      comments: run("SELECT id, author, text, at FROM (SELECT * FROM comments WHERE post = ? ORDER BY id DESC LIMIT 30) ORDER BY id", row.id)
+      comments: run("SELECT id, author, text, at, parent, replyTo FROM (SELECT * FROM comments WHERE post = ? ORDER BY id DESC LIMIT 30) ORDER BY id", row.id)
         .filter(c => !blocked(c.author) && !banned(c.author))
-        .map(c => ({ id: c.id, text: c.text, at: c.at, by: card(c.author) }))
+        .map(c => ({ id: c.id, text: c.text, at: c.at, parent: c.parent || 0, replyTo: c.replyTo || "", by: card(c.author) }))
     });
     const extra = {};
     const removedPhotos = [];
@@ -878,15 +882,24 @@ export class Social {
       if (!row) return gone();
       const clean = String(text || "").trim().slice(0, 500);
       if (clean) {
-        run("INSERT INTO comments (post, author, text, at) VALUES (?, ?, ?, ?)", row.id, me, clean, Date.now());
-        notify(row.author, "comment", row.id);
+        const target = run("SELECT id, author, parent FROM comments WHERE id = ? AND post = ?", Number(replyComment) || 0, row.id)[0];
+        const answered = target && !blocked(target.author) && !banned(target.author) ? target : null;
+        run("INSERT INTO comments (post, author, text, at, parent, replyTo) VALUES (?, ?, ?, ?, ?, ?)", row.id, me, clean, Date.now(),
+          answered ? answered.parent || answered.id : 0, answered ? answered.author : "");
+        // One alert per person: a reply beats a tag, and a tag beats a plain comment
+        const alerts = new Map([[row.author, "comment"]]);
+        const sees = who => who === row.author || run("SELECT 1 FROM links WHERE state = 'friends' AND a = ? AND b = ?", row.author, who).length > 0;
+        [...clean.matchAll(/@([a-z0-9_]{3,20})/gi)].slice(0, 5).map(m => m[1].toLowerCase())
+          .filter(who => sees(who) && !blocked(who) && !banned(who)).forEach(who => alerts.set(who, "tag"));
+        if (answered) alerts.set(answered.author, "reply");
+        alerts.forEach((kind, owner) => notify(owner, kind, row.id));
       }
       extra.post = showPost(row);
     } else if (action === "deleteComment") {
       const row = findPost(post);
       if (!row) return gone();
       const found = run("SELECT author FROM comments WHERE id = ? AND post = ?", Number(comment) || 0, row.id)[0];
-      if (found && (found.author === me || row.author === me)) run("DELETE FROM comments WHERE id = ?", Number(comment));
+      if (found && (found.author === me || row.author === me)) run("DELETE FROM comments WHERE id = ? OR (parent = ? AND post = ?)", Number(comment), Number(comment), row.id);
       extra.post = showPost(row);
     } else if (action === "deletePost") {
       const row = run("SELECT * FROM posts WHERE id = ?", Number(post) || 0)[0];
