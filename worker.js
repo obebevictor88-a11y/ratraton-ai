@@ -160,6 +160,7 @@ export class Social {
       "blocks (a TEXT, b TEXT, PRIMARY KEY (a, b))",
       "messages (id INTEGER PRIMARY KEY, sender TEXT, recipient TEXT, text TEXT, at INTEGER)",
       "chats (owner TEXT, id TEXT, title TEXT, messages TEXT, updated INTEGER, PRIMARY KEY (owner, id))",
+      "seen (me TEXT, friend TEXT, last INTEGER, PRIMARY KEY (me, friend))",
       "reports (id INTEGER PRIMARY KEY, reporter TEXT, target TEXT, reason TEXT, evidence TEXT, at INTEGER)"
     ]) this.sql.exec("CREATE TABLE IF NOT EXISTS " + table);
   }
@@ -224,6 +225,7 @@ export class Social {
       if (!friends() || blocked()) return reply({ error: "You are not friends." }, 403);
       const body = String(text || "").trim().slice(0, 500);
       if (action === "send" && body) run("INSERT INTO messages (sender, recipient, text, at) VALUES (?, ?, ?, ?)", me, name, body, Date.now());
+      run("INSERT OR REPLACE INTO seen VALUES (?, ?, COALESCE((SELECT MAX(id) FROM messages WHERE sender = ? AND recipient = ?), 0))", me, name, name, me);
       return reply({ messages: run("SELECT sender, text, at FROM messages WHERE (sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?) ORDER BY id DESC LIMIT 50", me, name, name, me).reverse() });
     } else if (action === "ban" && admin) {
       run("INSERT INTO people (name, banned) VALUES (?, 1) ON CONFLICT(name) DO UPDATE SET banned = 1, discover = 0", name);
@@ -231,7 +233,10 @@ export class Social {
     }
 
     const discover = run("SELECT discover FROM people WHERE name = ?", me)[0].discover === 1;
+    const unread = {};
+    run("SELECT m.sender AS name, COUNT(*) AS n FROM messages m LEFT JOIN seen s ON s.me = m.recipient AND s.friend = m.sender WHERE m.recipient = ? AND m.id > COALESCE(s.last, 0) AND EXISTS (SELECT 1 FROM links l WHERE l.state = 'friends' AND ((l.a = m.sender AND l.b = m.recipient) OR (l.b = m.sender AND l.a = m.recipient))) GROUP BY m.sender", me).forEach(r => unread[r.name] = r.n);
     return reply({
+      unread,
       discover,
       friends: run("SELECT CASE WHEN a = ? THEN b ELSE a END AS name FROM links WHERE state = 'friends' AND (a = ? OR b = ?)", me, me, me).map(r => r.name),
       requests: run("SELECT a AS name FROM links WHERE b = ? AND state = 'pending'", me).map(r => r.name),
