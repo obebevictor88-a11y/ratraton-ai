@@ -51,6 +51,15 @@ export default {
         await env.USERS.delete(session);
         return json({ ok: true });
       }
+      if (path === "/api/password") {
+        if (!(await env.AUTH_LIMIT.limit({ key: ip })).success) return tooFast();
+        const user = await env.USERS.get("user:" + owner, "json");
+        const ok = /^[a-f0-9]{64}$/;
+        if (!user || !ok.test(body.newKey) || user.hash !== await sha(user.salt + body.oldKey)) return json({ error: "Current password is wrong." }, 403);
+        const salt = random();
+        await env.USERS.put("user:" + owner, JSON.stringify({ ...user, salt, hash: await sha(salt + body.newKey) }));
+        return json({ ok: true });
+      }
       const memoryKey = "memory:" + owner;
       const memories = await env.USERS.get(memoryKey, "json") || [];
       if (path === "/api/memory") {
