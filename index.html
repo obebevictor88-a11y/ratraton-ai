@@ -95,6 +95,11 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
 .md code { font-size:14px; }
 .md table { display:block; overflow-x:auto; border-collapse:collapse; }
 .md th, .md td { border:1px solid var(--line); padding:6px 10px; }
+/* Phones: keep words whole and let a wide table scroll sideways instead of squashing it */
+.md table { max-width:100%; -webkit-overflow-scrolling:touch; }
+.md th, .md td { min-width:6.5em; vertical-align:top; overflow-wrap:normal; word-break:normal; }
+.md td:last-child:not(:first-child), .md th:last-child:not(:first-child) { min-width:14em; }
+.md td a { overflow-wrap:break-word; }
 .md a { color:var(--accent); text-decoration:underline; text-underline-offset:2px; overflow-wrap:anywhere; cursor:pointer; touch-action:manipulation; }
 .md li { margin:6px 0; }
 .md.plain { white-space:pre-wrap; }
