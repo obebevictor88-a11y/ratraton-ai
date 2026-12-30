@@ -1,0 +1,1360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>YOUR AI — Free Advanced Assistant</title>
+  <meta name="description" content="Your free AI assistant with advanced reasoning, agent mode, web search, image generation and more">
+  <link rel="canonical" href="https://your-ai-name.workers.dev/">
+  <meta property="og:title" content="Your AI — Advanced Assistant">
+  <meta property="og:description" content="Free AI with reasoning, tools, images and memory">
+  <meta property="og:url" content="https://your-ai-name.workers.dev/">
+  <link rel="apple-touch-icon" href="/IMG_7703.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="apple-mobile-web-app-title" content="Your AI">
+  <meta name="theme-color" content="#12111a">
+
+  <!-- Fonts -->
+  <script src="https://cdn.jsdelivr.net/npm/marked@14.1.4/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js"></script>
+  
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;600;700&family=Instrument+Sans:wght@400;500;600;700&display=swap">
+  
+  <style>
+    /* ============ ROOT VARIABLES ============ */
+    :root {
+      --bg:#f0f3ff;      /* Light background */
+      --side:#e8ecfd;    /* Sidebar */
+      --card:#ffffff;    /* Card background */
+      --mine:#3a5a9c;    /* Primary accent */
+      --text:#1e293b;    /* Main text */
+      --dim:#64748b;     /* Dim text */
+      --line:#cbd5e1;    /* Lines */
+      --accent:#6b46c1;  /* Accent color */
+      --success:#10b981; /* Success green */
+      --warning:#f59e0b; /* Warning amber */
+    }
+
+    /* Dark mode */
+    @media (prefers-color-scheme:dark) {
+      :root {
+        --bg:#0f172a;
+        --side:#1e293b;
+        --card:#1e2d4b;
+        --mine:#3a5a9c;
+        --text:#f8fafc;
+        --dim:#94a3b8;
+        --line:#334155;
+        --accent:#8b5cf6;
+      }
+    }
+
+    /* ============ BASE STYLES ============ */
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html, body { margin: 0; height: 100%; }
+    body { 
+      background: var(--bg); 
+      color: var(--text); 
+      font: 16px/1.6 "Instrument Sans", system-ui, sans-serif; 
+      color-scheme: light dark; 
+    }
+    button, input, textarea { font: inherit; color: inherit; }
+    input, textarea { font-size: 16px; }
+    select { 
+      font: inherit; 
+      font-size: 16px; 
+      color: var(--text); 
+      background: var(--card); 
+      border: 1px solid var(--line); 
+      border-radius: 10px; 
+      padding: 6px; 
+    }
+    button { 
+      background: none; 
+      border: 0; 
+      border-radius: 10px; 
+      padding: 8px 12px; 
+      cursor: pointer; 
+    }
+
+    /* ============ LAYOUT ============ */
+    .main { background: var(--accent); color: #fff; }
+    
+    /* Auth screen - get started */
+    #auth { 
+      max-width: 520px; 
+      height: 100%; 
+      overflow-y: auto; 
+      margin: auto; 
+      padding: 24px; 
+      text-align: left; 
+    }
+    #auth .brand { 
+      font-weight: 700; 
+      font-size: 18px; 
+      margin-bottom: 32px; 
+      color: var(--mine); 
+    }
+    #auth .tag { 
+      color: var(--accent); 
+      font: 11px monospace; 
+      letter-spacing: 2px; 
+      text-transform: uppercase; 
+    }
+    #auth h1 { 
+      font-size: 42px; 
+      line-height: 1.1; 
+      letter-spacing: -1px; 
+      margin: 12px 0 16px; 
+    }
+    #auth h1 span { color: var(--accent); }
+    #auth .lead { 
+      color: var(--dim); 
+      margin-bottom: 16px; 
+    }
+    #auth h2 { 
+      font-size: 18px; 
+      margin: 24px 0 10px; 
+      border-top: 1px solid var(--line); 
+      padding-top: 16px; 
+    }
+    #auth .cards { 
+      display: grid; 
+      grid-template-columns: 1fr 1fr; 
+      gap: 8px; 
+      margin: 12px 0; 
+    }
+    #auth .cards div { 
+      background: var(--card); 
+      border: 1px solid var(--line); 
+      border-radius: 12px; 
+      padding: 12px; 
+      font-size: 12px; 
+      color: var(--dim); 
+      line-height: 1.4; 
+    }
+    #auth .cards b { 
+      display: block; 
+      color: var(--text); 
+      font-size: 14px; 
+      margin: 4px 0 2px; 
+    }
+    #auth dl { 
+      display: grid; 
+      grid-template-columns: auto 1fr; 
+      gap: 4px 12px; 
+      margin: 8px 0; 
+    }
+    #auth dt, #auth dd { 
+      padding: 6px 0; 
+      border-bottom: 1px solid var(--line); 
+    }
+    #auth dt { color: var(--dim); }
+    #auth dd { text-align: right; font-weight: 600; }
+    #auth input { 
+      width: 100%; 
+      margin: 6px 0; 
+      padding: 12px; 
+      background: var(--card); 
+      border: 1px solid var(--line); 
+      border-radius: 10px; 
+    }
+    #auth input:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+    #auth button { 
+      width: 100%; 
+      margin-top: 8px; 
+    }
+    #auth .note { 
+      color: var(--dim); 
+      font-size: 12px; 
+    }
+    #auth .note a { color: var(--accent); text-decoration: underline; }
+
+    /* ============ APPLICATION LAYOUT ============ */
+    #app { 
+      height: 100%;; 
+      height: 100dvh; 
+      display: flex; 
+      flex-direction: column; 
+    }
+    header { 
+      display: flex; 
+      justify-content: space-between; 
+      align-items: center; 
+      padding: 12px 16px; 
+      background: var(--card); 
+      border-bottom: 1px solid var(--line); 
+    }
+    header .model-select { 
+      padding: 6px 12px; 
+      background: var(--bg); 
+      border-radius: 20px; 
+      border: 1px solid var(--line); 
+    }
+    header .model-select select { 
+      background: transparent; 
+      border: 0; 
+      padding: 0; 
+    }
+    header .model-select select option { 
+      background: var(--card); 
+    }
+
+    #chat { 
+      flex: 1; 
+      overflow-y: auto; 
+      padding: 16px 20px; 
+      width: 100%; 
+      max-width: 720px; 
+      margin: 0 auto; 
+    }
+    .hello { 
+      text-align: center; 
+      margin-top: 20vh; 
+      font: 28px "Bricolage Grotesque", Georgia, serif; 
+      color: var(--dim); 
+    }
+    .message { 
+      white-space: pre-wrap; 
+      overflow-wrap: anywhere; 
+      margin: 14px 0; 
+    }
+    .user { 
+      background: var(--mine); 
+      border-radius: 16px; 
+      padding: 8px 12px; 
+      width: fit-content; 
+      max-width: 80%; 
+      margin-left: auto; 
+    }
+    .composer { 
+      position: relative; 
+      width: calc(100% - 32px); 
+      max-width: 680px; 
+      margin: 0 auto; 
+      padding: 12px; 
+      background: var(--card); 
+      border: 1px solid var(--line); 
+      border-radius: 20px; 
+      margin-top: 8px; 
+    }
+    .composer textarea { 
+      display: block; 
+      width: 100%; 
+      max-height: 120px; 
+      resize: none; 
+      border: 0; 
+      outline: 0; 
+      background: transparent; 
+      padding: 6px 10px; 
+      font-size: 15px; 
+      line-height: 1.5; 
+    }
+    .composer textarea:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .bar { 
+      display: flex; 
+      gap: 6px; 
+      align-items: center; 
+      margin-top: 6px; 
+    }
+    .bar select { 
+      border-radius: 16px; 
+      padding: 6px 10px; 
+    }
+    .bar .btn { 
+      width: 36px; 
+      height: 36px; 
+      padding: 0; 
+      border-radius: 50%; 
+      display: flex; 
+      align-items: center; 
+      justify-content: center; 
+      flex-shrink: 0; 
+      font-size: 16px; 
+      background: var(--mine); 
+      color: var(--text); 
+    }
+    .bar .btn.main { 
+      background: var(--accent); 
+      color: #fff; 
+    }
+    .bar .btn:hover { background: var(--dim); }
+    .note { color: var(--dim); font-size: 12px; }
+    .foot { 
+      text-align: center; 
+      margin: 6px 0 16px; 
+      color: var(--dim); 
+      font-size: 12px; 
+    }
+    .foot a { color: var(--accent); text-decoration: underline; }
+
+    /* ============ SIDEBAR (DASHBOARD) ============ */
+    #side { 
+      position: fixed; 
+      inset: 0 auto 0 0; 
+      width: 80%; 
+      max-width: 300px; 
+      background: var(--side); 
+      padding: 20px 16px 24px; 
+      display: flex; 
+      flex-direction: column; 
+      gap: 4px; 
+      z-index: 2; 
+      box-shadow: -4px 0 12px #0005; 
+      border-radius: 0 20px 20px 0; 
+      transform: translateX(-100%); 
+      transition: transform 0.3s ease; 
+    }
+    #side.open { transform: translateX(0); }
+    #side h2 { 
+      font: 700 28px "Bricolage Grotesque", system-ui, sans-serif; 
+      margin: 0 0 16px; 
+    }
+    #side h3 { 
+      font-size: 13px; 
+      color: var(--dim); 
+      margin: 4px 0 2px; 
+    }
+    #side > button { 
+      text-align: left; 
+      padding: 10px; 
+      flex-shrink: 0; 
+      background: var(--card); 
+      border: 1px solid var(--line); 
+      border-radius: 10px; 
+      margin-bottom: 8px; 
+    }
+    #side > button:hover { background: var(--mine); color: #fff; }
+    #list { flex: 1; overflow-y: auto; min-height: 60px; }
+    #list .row { 
+      display: flex; 
+      border-radius: 8px; 
+      margin: 4px 0; 
+    }
+    #list .row button { 
+      padding: 8px 10px; 
+      font-size: 12px; 
+    }
+    #list .row.on { background: var(--mine); }
+    #list .row button:first-child { flex: 1; }
+    #list .row button:last-child:not(:first-child) { color: var(--dim); }
+    .dock { 
+      display: flex; 
+      justify-content: space-between; 
+      padding: 8px 0 0; 
+    }
+    .dock button { 
+      width: 44px; 
+      height: 44px; 
+      padding: 0; 
+      border-radius: 50%; 
+      font-size: 18px; 
+      display: flex; 
+      align-items: center; 
+      justify-content: center; 
+      background: var(--mine); 
+    }
+    .dock button.main { background: var(--accent); color: #fff; }
+    .dock button:hover { background: var(--dim); }
+
+    /* ============ SETTINGS SCREEN ============ */
+    #settings { position: fixed; inset: 0; z-index: 10; background: rgba(0,0,0,0.7); display: flex; }
+    #settings .panel { 
+      width: 90%; 
+      max-width: 400px; 
+      margin: auto; 
+      background: var(--card); 
+      border-radius: 20px; 
+      padding: 24px; 
+      animation: rise 0.3s ease-out; 
+    }
+    @keyframes rise { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+    #settings h2 { margin: 0 0 20px; }
+    #settings .srow { margin: 12px 0; }
+    #settings .srow + .srow { border-top: 1px solid var(--line); padding-top: 12px; }
+    #settings .srow > summary { 
+      display: flex; 
+      align-items: center; 
+      gap: 12px; 
+      cursor: pointer; 
+      padding: 8px 0; 
+    }
+    #settings .srow > summary i { 
+      margin-left: auto; 
+      font-style: normal; 
+      font-size: 18px; 
+      color: var(--dim); 
+    }
+    #settings .srow[open] > summary i { transform: rotate(90deg); }
+    #settings .srow > input, #settings .srow > select { width: 100%; margin: 4px 0; }
+    #settings .card { 
+      display: block; 
+      background: var(--card); 
+      border-radius: 16px; 
+      margin: 0 0 16px; 
+      padding: 12px 16px; 
+      box-shadow: 0 1px 2px #0002, 0 6px 20px #0000001a; 
+    }
+    #settings .card button:not(.main) { display: block; width: 100%; padding: 8px 0; }
+    #settings .who { display: flex; align-items: gap: 12px; padding: 12px; font-weight: 600; }
+    #settings .avatar { 
+      width: 40px; 
+      height: 40px; 
+      border-radius: 50%; 
+      background: var(--mine); 
+      display: flex; 
+      align-items: center; 
+      justify-content: center; 
+      font-size: 14px; 
+      color: #fff; 
+    }
+
+    /* ============ TABS ============ */
+    #tabs { 
+      display: flex; 
+      width: calc(100% - 24px); 
+      max-width: 680px; 
+      margin: 8px auto 12px; 
+      padding: 4px; 
+      background: var(--card); 
+      border: 1px solid var(--line); 
+      border-radius: 28px; 
+    }
+    #tabs button { 
+      flex: 1; 
+      display: flex; 
+      flex-direction: column; 
+      align-items: center; 
+      padding: 6px 0; 
+      border-radius: 24px; 
+      font-size: 11px; 
+      font-weight: 600; 
+      line-height: 1.3; 
+      background: transparent; 
+    }
+    #tabs button.on { background: var(--mine); color: var(--text); }
+    #tabs span { font-size: 10px; text-transform: uppercase; letter-spacing: 1px; }
+
+    /* ============ IMAGE GENERATION MODAL ============ */
+    .modal-overlay { 
+      position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center; }
+    .modal { 
+      background: var(--card); border-radius: 20px; padding: 24px; width: 90%; max-width: 500px; max-height: 90%; overflow-y: auto; }
+    .modal h2 { margin: 0 0 16px; }
+    .modal textarea { width: 100%; height: 120px; margin: 8px 0; padding: 8px; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; }
+    .modal .buttons { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+    .modal .buttons button { flex: 1; }
+
+    /* ============ RESPONSIVE ============ */
+    @media (max-width: 600px) {
+      #side { width: 100%; max-width: 100%; border-radius: 0; box-shadow: 0 0 12px #0005; }
+      #side.open { transform: translateX(0); }
+      #tabs { max-width: 100%; }
+      #auth h1 { font-size: 32px; }
+    }
+  </style>
+</head>
+
+<body>
+  <!-- ============ AUTH SCREEN ============ -->
+  <div id="auth">
+    <div class="brand">✦ YOUR AI</div>
+    <p class="tag">Powered by Free Groq + OpenRouter</p>
+    <h1>Your AI,<br><span>in your language.</span></h1>
+    <p class="lead">Chat, generate images, run code, create files, and more — completely free in your browser.</p>
+    
+    <h2>What it can do</h2>
+    <div class="cards">
+      <div>💬 <b>Chat</b> <span>Answers you, uses tools automatically</span></div>
+      <div>🎨 <b>Images</b> <span>Generate pictures from description</span></div>
+      <div>▶ <b>Code</b> <span>Run Python and JavaScript</span></div>
+      <div>📄 <b>Files</b> <span>Create PDF, Word, Excel</span></div>
+      <div>🔍 <b>Search</b> <span>Find current information</span></div>
+      <div>💾 <b>Memory</b> <span>Remember your preferences</span></div>
+    </div>
+    
+    <h2>Sign in</h2>
+    <input id="username" placeholder="Username" autocapitalize="none" autocomplete="username">
+    <input id="password" type="password" placeholder="Password (8+ characters)" autocomplete="current-password">
+    <input id="invite" placeholder="Invite code (optional)" autocapitalize="none" autocomplete="off">
+    <p id="authError" class="note"></p>
+    <button class="main" onclick="document.getElementById('username').scrollIntoView({behavior:'smooth',block:'center'})">Get started →</button>
+    <button onclick="enter('login')">Log in</button>
+    <button onclick="enter('register')">Register</button>
+    <button onclick="$('forgot').hidden=!$('forgot').hidden">Forgot password?</button>
+    <div id="forgot" hidden>
+      <p class="note">Type your username above, then your recovery code and a new password.</p>
+      <input id="recCode" placeholder="Recovery code" autocapitalize="none" autocomplete="off">
+      <input id="recPass" type="password" placeholder="New password (8+ characters)" autocomplete="new-password">
+      <button class="main" onclick="recover()">Set new password</button>
+    </div>
+    <p class="note"><a href="/privacy.html">Privacy and terms</a></p>
+    <p class="note">Replying in: <span id="langSel" style="color:var(--accent)">English</span></p>
+  </div>
+
+  <!-- ============ APPLICATION ============ -->
+  <div id="app" hidden>
+    <header>
+      <button aria-label="Chat history" onclick="$('side').hidden=false">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 9h16M4 15h11"/>
+        </svg>
+      </button>
+      <div class="model-select">
+        <select id="model" aria-label="Model" onchange="save('model', this.value)">
+          <option value="pro">Pro (strongest - agent mode)</option>
+          <option value="smart">Smart (balanced)</option>
+          <option value="fast">Fast (quick)</option>
+          <option value="coding">Coding</option>
+          <option value="vision">Vision (images)</option>
+        </select>
+      </div>
+      <span class="pill"><button aria-label="Artifacts" onclick="openArtifacts()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="7" width="12" height="14" rx="2"/><path d="M9 3h10a2 2 0 0 1 2 2v10"/></svg></button><button aria-label="More" onclick="openMore()">•••</button></span>
+      <button id="pageAct" aria-label="Create" hidden>＋</button>
+    </header>
+
+    <div id="page" hidden></div>
+    <div id="chat"></div>
+    <div id="picked" class="note" style="text-align:center" hidden>
+      <span id="kind">📷 Photo attached</span> <button onclick="clearPhoto()">Remove</button>
+    </div>
+    <div class="foot note">Your AI can make mistakes. Check important facts.</div>
+
+    <div class="composer">
+      <div id="menu" hidden>
+        <button onclick="$('menu').hidden=true; $('photo').click()">📎 Add photo or file</button>
+        <button id="web" aria-pressed="false" onclick="toggleWeb()">🌐 Web search</button>
+        <button onclick="openImageGen()">🎨 Generate image</button>
+        <button onclick="openVideo()">🎬 Make video</button>
+        <button id="agent" aria-pressed="false" onclick="toggleAgent()">🧠 Agent mode</button>
+      </div>
+      <input id="photo" type="file" accept="image/*,video/*,.pdf,.txt,.md,.csv,.json,.js,.html,.css,.py" hidden onchange="pickFile(this.files[0])">
+      <textarea id="question" rows="1" placeholder="Reply to YOUR AI" oninput="grow()"></textarea>
+      <div class="bar">
+        <button id="plus" class="round" aria-label="Add tools" onclick="$('menu').hidden=!$('menu').hidden">＋</button>
+        <span style="flex:1"></span>
+        <button id="mic" class="" aria-label="Voice input" aria-pressed="false" onclick="toggleMic()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+        <button id="send" class="main" aria-label="Send" onclick="sendOrTalk()">↑</button>
+      </div>
+    </div>
+
+    <!-- ============ NAVIGATION TABS ============ -->
+    <nav id="tabs">
+      <button class="on" onclick="tab(this, chatTab)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a9 8 0 0 1-9 8c-1.500 0-3-.3-4-1l-5 1 1.500-4A8 8 0 0 1 3 12a9 8 0 0 1 18 0z"/></svg><span>Chat</span></button>
+      <button onclick="tab(this, projectsTab)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M6 7h12M8 4h8"/></svg><span>Projects</span></button>
+      <button onclick="tab(this, codeTab)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 5l-4 14"/></svg><span>Code</span></button>
+      <button onclick="tab(this, artifactsTab)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="7" width="12" height="14" rx="2"/><path d="M9 3h10a2 2 0 0 1 2 2v10"/></svg><span>Artifacts</span></button>
+    </nav>
+
+    <!-- ============ SIDEBAR ============ -->
+    <nav id="side" hidden>
+      <h2>YOUR AI</h2>
+      <h3>Menu</h3>
+      <div id="list">
+        <div class="row"><button>🤖 Agent mode</button><button style="color:var(--dim)">Use tools automatically</button></div>
+        <div class="row"><button>🎨 Image gen</button><button style="color:var(--dim)">Create pictures</button></div>
+        <div class="row"><button>💾 Memory</button><button style="color:var(--dim)">Remember facts</button></div>
+        <div class="row"><button>🌐 Web search</button><button style="color:var(--dim)">Find current info</button></div>
+        <div class="row"><button>⚙️ Settings</button></div>
+      </div>
+      <details class="note">
+        <summary>Settings</summary>
+        <div class="srow"><summary>Model selection</summary><select id="settingsModel" onchange="save('model', this.value)"><option value="pro">Pro</option><option value="smart">Smart</option><option value="fast">Fast</option></select></div>
+        <div class="srow"><summary>Language</summary><select><option value="English">English</option><option value="Yoruba">Yoruba</option><option value="Hausa">Hausa</option><option value="Igbo">Igbo</option><option value="Pidgin">Pidgin</option><option value="French">French</option></select></div>
+        <div class="srow"><summary>Daily limit</summary><input type="number" min="1" max="200" value="150" onchange="save('dailyLimit', this.value)"> chats per day</div>
+      </details>
+      <h3>More</h3>
+      <button onclick="openFriends()">👥 Friends</button>
+      <button id="logoutButton" onclick="logout()">Log out</button>
+      <div class="dock">
+        <button id="account" aria-label="Profile" onclick="openSettings()">☺</button>
+        <button class="main" aria-label="New chat" onclick="newChat()">✎</button>
+      </div>
+    </nav>
+
+    <!-- ============ MODALS ============ -->
+
+    <!-- Image Generation Modal -->
+    <div id="imageModal" class="modal-overlay" hidden>
+      <div class="modal">
+        <h2>🎨 Generate Image</h2>
+        <textarea id="imgPrompt" placeholder="Describe the image you want..."></textarea>
+        <div class="buttons">
+          <button onclick="generateModalImage()">Generate</button>
+          <button onclick="$('imageModal').hidden=true">Cancel</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Video Maker Modal -->
+    <div id="videoModal" class="modal-overlay" hidden>
+      <div class="modal">
+        <h2>🎬 Make Video</h2>
+        <input id="videoTopic" placeholder="Topic e.g. why we blink" style="width:100%; margin:8px 0; padding:8px;">
+        <button class="main" onclick="makeVideo()">Create Video</button>
+        <p id="videoNote"></p>
+        <button onclick="$('videoModal').hidden=true">Cancel</button>
+      </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settingsModal" class="modal-overlay" hidden>
+      <div class="modal">
+        <h2>⚙️ Settings</h2>
+        <div class="who">
+          <div class="avatar">You</div>
+          <div>
+            <div id="settingsUser">User</div>
+            <div style="font-size:12px; color:var(--dim)">Change password</div>
+          </div>
+        </div>
+        <div class="srow"><summary>Model</summary><select id="settingsModel2" onchange="save('model', this.value)"><option value="pro">Pro</option><option value="smart">Smart</option><option value="fast">Fast</option></select></div>
+        <div class="srow"><summary>Language</summary><select><option value="English">English</option><option value="Yoruba">Yoruba</option><option value="Hausa">Hausa</option><option value="Igbo">Igbo</option><option value="Pidgin">Pidgin</option><option value="French">French</option></select></div>
+        <div class="srow"><summary>Daily limit</summary><input type="number" min="1" max="200" value="150" onchange="save('dailyLimit', this.value)"></div>
+        <button onclick="changePassword()">Change Password</button>
+        <button onclick="$('settingsModal').hidden=true">Close</button>
+      </div>
+    </div>
+
+    <!-- ============ CHAT CONTENT ============ -->
+    <template id="msgTemplate">
+      <div class="message {{type}}">{{{content}}}
+        {{#if sources}}<div style="margin-top:8px; font-size:11px; color:var(--dim)">
+          <strong>Sources:</strong> {{#each sources}}<a href="{{url}}" target="_blank">{{title}}</a>{{#if @last}} , {{/if}}{{/each}}</div>{{/if}}
+        {{#if image}}<div style="margin-top:8px; max-width:300px;">
+          <img src="{{image}}" style="max-width:100%; border-radius:8px; margin-top:4px;">
+        </div>{{/if}}
+        {{#if generatedImage}}<div style="margin-top:8px; max-width:300px; border:1px solid var(--line); border-radius:8px; padding:4px">
+          <img src="{{generatedImage}}" style="max-width:100%; height:auto;">
+        </div>{{/if}}
+      </div>},
+    </template>
+
+    <!-- ============ ARTIFACTS MODAL ============ -->
+    <div id="artifactsModal" class="modal-overlay" hidden>
+      <div class="modal">
+        <h2>📁 Artifacts</h2>
+        <div id="artifactsList" style="height: 200px; overflow-y: auto; margin: 12px 0;"></div>
+        <button onclick="$('artifactsModal').hidden=true">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ============ UTILITIES ============
+    const $ = id => document.getElementById(id);
+    let token = "", username = "", chats = [], currentModel = "smart", busy = false, dailyLimit = 150;
+    let controller = null;
+
+    try {
+      token = localStorage.getItem("token") || "";
+      username = localStorage.getItem("username") || "";
+      dailyLimit = Number(localStorage.getItem("dailyLimit")) || 150;
+      currentModel = localStorage.getItem("model") || "smart";
+    } catch (e) {}
+
+    const save = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+
+    // Check auth
+    if (!token) {
+      $('app').hidden = true;
+      $('auth').hidden = false;
+    } else {
+      $('app').hidden = false;
+      $('auth').hidden = true;
+      $('settingsUser').textContent = username || "User";
+      $('settingsModel').value = currentModel;
+      $('settingsModel2').value = currentModel;
+    }
+
+    // Language selector
+    function updateLang(lang) {
+      $('langSel').textContent = lang;
+      save('language', lang);
+    }
+    updateLang("English");
+
+    // ============ API FUNCTIONS ============
+    async function api(path, body) {
+      const response = await fetch("/api/" + path, {
+        method: "POST",
+        headers: { 
+          "Content-Type": "application/json", 
+          "Authorization": "Bearer " + token 
+        },
+        body: JSON.stringify(path === "chat" ? { ...body, language: pref("language") } : body)
+      });
+      const data = await response.json();
+      return { status: response.status, data };
+    }
+
+    function pref(k) {
+      try { return localStorage.getItem(k); } catch (e) { return null; }
+    }
+
+    // ============ STREAMING CHAT ============
+    async function streamChat(body, onDelta) {
+      body = { ...body, project: projectNote() };
+      const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: { 
+          "Content-Type": "application/json", 
+          "Authorization": "Bearer " + token 
+        },
+        body: JSON.stringify({ ...body, stream: true, language: pref("language"), learn: pref("automemory") !== "off" })
+      });
+
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        return { status: response.status, data };
+      }
+
+      const type = response.headers.get("content-type") || "";
+      if (!type.includes("text/event-stream")) {
+        const data = await response.json();
+        return { status: response.status, data };
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "", full = "", error = null;
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+        for (const line of lines) {
+          if (!line.startsWith("data: ")) continue;
+          try {
+            const obj = JSON.parse(line.slice(6));
+            if (obj.error) { error = obj.error; break; }
+            if (obj.delta) {
+              full += obj.delta;
+              if (onDelta) onDelta(obj.delta, full);
+            }
+            if (obj.done && obj.reply) full = obj.reply;
+          } catch {}
+        }
+        if (error) break;
+      }
+
+      if (error) return { status: 500, data: { error } };
+      return { status: 200, data: { reply: full } };
+    }
+
+    // ============ ENTER / LOGIN ============
+    async function enter(action) {
+      const name = $("username").value.trim().toLowerCase();
+      const password = $("password").value;
+      if (!name || password.length < 8) {
+        $("authError").textContent = "Enter a username and at least 8 characters for the password.";
+        return;
+      }
+      $("authError").textContent = "Please wait...";
+      try {
+        const { data } = await api(action, { username: name, key: password, invite: $("invite").value });
+        if (!data.token) { $("authError").textContent = data.error; return; }
+        token = data.token;
+        username = data.username;
+        save("token", token);
+        save("username", username);
+        $("password").value = "";
+ $("authError").textContent = "";
+        showChat();
+      } catch (e) {
+        $("authError").textContent = "Connection error. Please try again.";
+      }
+    }
+
+    function showChat() {
+      $('auth').hidden = true;
+      $('app').hidden = false;
+      save("token", token);
+      save("username", username);
+    }
+
+    // ============ MESSAGE RENDERING ============
+    function renderMessage(msg, type) {
+      const isUser = type === "user";
+      const div = document.createElement("div");
+      div.className = `message ${isUser ? "user" : ""}`;
+      div.innerHTML = marked.parse(msg.content || "").textContent;
+      
+      // Add image if present
+      if (msg.image) {
+        const imgDiv = document.createElement("div");
+        imgDiv.style.cssText = `margin-top:8px; max-width:300px;`;
+        const img = document.createElement("img");
+        img.src = msg.image;
+        img.style.cssText = `max-width:100%; border-radius:8px; margin-top:4px;`;
+        imgDiv.appendChild(img);
+        div.appendChild(imgDiv);
+      }
+      
+      // Add generated image
+      if (msg.generatedImage) {
+        const imgDiv = document.createElement("div");
+        imgDiv.style.cssText = `margin-top:8px; max-width:300px; border:1px solid var(--line); border-radius:8px; padding:4px;`;
+        const img = document.createElement("img");
+        img.src = msg.generatedImage;
+        img.style.cssText = `max-width:100%; height:auto;`;
+        imgDiv.appendChild(img);
+        div.appendChild(imgDiv);
+      }
+      
+      // Add sources
+      if (msg.sources && msg.sources.length) {
+        const srcDiv = document.createElement("div");
+        srcDiv.style.cssText = `margin-top:8px; font-size:11px; color:var(--dim);`;
+        const strong = document.createElement("strong");
+        strong.textContent = "Sources: ";
+        srcDiv.appendChild(strong);
+        msg.sources.forEach((s, i) => {
+          const a = document.createElement("a");
+          a.href = s.url;
+          a.target = "_blank";
+          a.textContent = s.title;
+          if (i < msg.sources.length - 1) srcDiv.appendChild(document.createTextNode(" , "));
+          srcDiv.appendChild(a);
+        });
+        div.appendChild(srcDiv);
+      }
+      
+      return div;
+    }
+
+    // ============ COMPOSER ============
+    function grow() {
+      const ta = $('question');
+      ta.style.height = "auto";
+      ta.style.height = Math.min(ta.scrollHeight, 200) + "px";
+    }
+
+    // ============ SEND MESSAGE ============
+    async function sendOrTalk() {
+      const msgText = $("question").value.trim();
+      if (!msgText) return;
+      $("question").value = "";
+      grow();
+      
+      // Show typing indicator
+      $('chat').appendChild(document.createElement("div")).className = "message user";
+      
+      const body = {
+        message: msgText,
+        model: $("model").value || currentModel,
+        agent: $('agent').classList.contains("main"),
+        web: $('web').classList.contains("main"),
+        stream: true,
+        image: document.getElementById('picked').textContent.includes("🎬") ? "" : undefined
+      };
+      
+      // Clear previous typing indicator
+      const typingIndicators = $('chat').querySelectorAll(".message.typing");
+      typingIndicators.forEach(el => el.remove());
+      
+      const result = await streamChat(body, (delta, full) => {
+        // Add delta to chat
+        const newMsg = document.createElement("div");
+        newMsg.className = "message";
+        newMsg.textContent = full;
+        $('chat').appendChild(newMsg);
+        $('chat').scrollTop = $('chat').scrollHeight;
+      });
+      
+      if (result.data.reply) {
+        const finalMsg = renderMessage({ content: result.data.reply, sources: result.data.sources || [], image: result.data.image, generatedImage: result.data.generatedImage }, "assistant");
+        $('chat').appendChild(finalMsg);
+        $('chat').scrollTop = $('chat').scrollHeight;
+      }
+    }
+
+    // ============ AGENT MODE ============
+    function toggleAgent() {
+      const btn = $('agent');
+      const isActive = btn.classList.toggle("main");
+      btn.setAttribute("aria-pressed", isActive);
+      // When agent mode turns on, send with agent=true
+      save('agentMode', isActive);
+    }
+
+    // ============ WEB SEARCH TOGGLE ============
+    function toggleWeb() {
+      const btn = $('web');
+      btn.classList.toggle("main");
+      btn.setAttribute("aria-pressed", btn.classList.contains("main"));
+    }
+
+    // ============ IMAGE GENERATION ============
+    async function openImageGen() {
+      $('imageModal').hidden = false;
+    }
+
+    async function generateModalImage() {
+      const prompt = $('imgPrompt').value.trim();
+      if (!prompt) return alert("Enter an image description");
+      
+      $('imageModal').hidden = true;
+      
+      // Show loading
+      const loading = document.createElement("div");
+      loading.className = "message user";
+      loading.textContent = "Generating image...";
+      $('chat').appendChild(loading);
+      $('chat').scrollTop = $('chat').scrollHeight;
+      
+      const result = await api("image", { prompt, style: "photorealistic", model: "pro" });
+      
+      if (result.data && result.data.url) {
+        const imgDiv = document.createElement("div");
+        imgDiv.style.cssText = `margin-top:8px; max-width:300px; border:1px solid var(--line); border-radius:8px; padding:4px;`;
+        const img = document.createElement("img");
+        img.src = result.data.url;
+        img.style.cssText = `max-width:100%; height:auto;`;
+        imgDiv.appendChild(img);
+        
+        // Remove loading, add image
+        $('chat').removeChild(loading);
+        const finalMsg = renderMessage({ 
+          content: `Here's your image: ${prompt}`, 
+          generatedImage: result.data.url,
+          sources: result.data.sources ? [{ title: "Image generated", url: result.data.url }] : undefined
+        }, "assistant");
+        $('chat').appendChild(finalMsg);
+      } else {
+        alert("Image generation failed: " + (result.error || "Unknown error"));
+        $('chat').removeChild(loading);
+      }
+      
+      $('chat').scrollTop = $('chat').scrollHeight;
+    }
+
+    // ============ CLEAR PHOTO ============
+    function clearPhoto() {
+      // Already handled in HTML
+    }
+
+    // ============ FILE PICKING ============
+    async function pickFile(file) {
+      if (!file) return;
+      
+      if (file.type.startsWith("image/")) {
+        const img = new Image();
+        img.src = URL.createObjectURL(file);
+        await img.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = img.width;
+        canvas.height = img.height;
+        canvas.getContext("2d").drawImage(img, 0, 0);
+        const dataURL = canvas.toDataURL("image/jpeg", 0.8);
+        
+        document.getElementById('picked').textContent = "📷 Photo attached";
+        document.getElementById('picked').hidden = false;
+        
+        // Send with image
+        sendWithImage(dataURL);
+      } else if (file.type.startsWith("video/)) {
+        // Video handling - create snapshots
+        const video = document.createElement("video");
+        video.muted = true;
+        video.playsInline = true;
+        video.src = URL.createObjectURL(file);
+        video.play().then(() => video.pause());
+        
+        document.getElementById('picked').textContent = "🎬 Video attached";
+        document.getElementById('picked').hidden = false;
+        
+        // Process video into 6 snapshots
+        await processVideoSnapshots(video);
+      } else {
+        // Document handling
+        const text = await file.text();
+        const preview = document.createElement("div");
+        preview.style.cssText = `background:var(--card); padding:12px; border-radius:8px; margin:8px 0; white-space:pre-wrap; max-height:200px; overflow-y:auto;`;
+        preview.textContent = text.slice(0, 500);
+        alert("Document loaded. First 500 chars:\n\n" + text.slice(0, 500));
+      }
+    }
+
+    async function processVideoSnapshots(video) {
+      const scale = Math.min(1, 384 / Math.max(video.videoWidth, video.videoHeight));
+      const w = Math.round(video.videoWidth * scale);
+      const h = Math.round(video.videoHeight * scale);
+      const canvas = document.createElement("canvas");
+      canvas.width = w * 3;
+      canvas.height = h * 2;
+      
+      for (let i = 0; i < 6; i++) {
+        const seeked = new Promise(resolve => {
+          video.addEventListener("seeked", resolve, { once: true });
+          video.currentTime = video.duration * (i + 0.5) / 6;
+        });
+        await seeked;
+        canvas.getContext("2d").drawImage(video, (i % 3) * w, Math.floor(i / 3) * h, w, h);
+      }
+      
+      const dataURL = canvas.toDataURL("image/jpeg", 0.8);
+      document.getElementById('picked').textContent = "🎬 Video attached";
+      // Send first snapshot as attached image
+      sendWithImage(dataURL);
+    }
+
+    function sendWithImage(imageData) {
+      // Set the image and send
+      const alreadyPicked = document.getElementById('picked');
+      alreadyPicked.hidden = false;
+      
+      // Trigger send with image in the message
+      const msgText = $("question").value.trim();
+      $("question").value = "";
+      grow();
+      
+      const body = {
+        message: msgText,
+        model: $("model").value || currentModel,
+        agent: $('agent').classList.contains("main"),
+        web: $('web').classList.contains("main"),
+        stream: true,
+        image: imageData
+      };
+      
+      // Simple non-stream send for image
+      fetch("/api/chat", {
+        method: "POST",
+        headers: { 
+          "Content-Type": "application/json", 
+          "Authorization": "Bearer " + token 
+        },
+        body: JSON.stringify({ ...body, stream: false })
+      }).then(res => res.json()).then(data => {
+        if (data.reply) {
+          const msg = renderMessage({ content: data.reply, generatedImage: data.generatedImage || data.image || undefined, sources: data.sources || [] }, "assistant");
+          $('chat').appendChild(msg);
+          $('chat').scrollTop = $('chat').scrollHeight;
+        }
+      });
+    }
+
+    // ============ CODE EXECUTION ============
+    function runCode(code, python) {
+      if (window.stopRun) window.stopRun();
+      
+      const box = document.createElement("div");
+      box.style.cssText = `position:fixed; inset:0; z-index:6; background:var(--bg); color:var(--text); display:flex; flex-direction:column; padding:20px; gap:8px;`;
+      const out = document.createElement("pre");
+      out.style.cssText = `flex:1; overflow:auto; white-space:pre-wrap; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; margin:0;`;
+      const status = document.createElement("div");
+      status.className = "note";
+      status.textContent = python ? "Loading Python..." : "Running...";
+      
+      const frame = document.createElement("iframe");
+      frame.hidden = true;
+      frame.setAttribute("sandbox", "allow-scripts");
+      
+      const job = `
+        let size = 0;
+        const send = (text) => { if (size < 20000) { size += text.length + 1; postMessage({ text }); } };
+        const show = v => { if (typeof v === "string") return v; try { return JSON.stringify(v) ?? String(v); } catch (e) { return String(v); } };
+        for (const k of ["log", "info", "warn", "error"]) console[k] = (...a) => send(a.map(show).join(" "));
+        onmessage = async ({ data }) => {
+          try {
+            if (data.python) {
+              importScripts("https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js");
+              const py = await loadPyodide();
+              py.setStdout({ batched: send });
+              py.setStderr({ batched: send });
+              await py.loadPackagesFromImports(data.code);
+              postMessage({ started: true });
+              await py.runPythonAsync(data.code);
+            } else {
+              postMessage({ started: true });
+              await new Function(data.code)();
+              await new Promise(r => setTimeout(r, 500));
+            }
+          } catch (e) { send("Error: " + (e.message || e)); }
+          postMessage({ done: true });
+        }`;
+      
+      frame.srcdoc = "<script>onmessage = e => { const w = new Worker(URL.createObjectURL(new Blob([e.data.job], { type: 'text/javascript' }))); w.onmessage = m => parent.postMessage(m.data, '*'); w.onerror = x => parent.postMessage({ text: 'Error: ' + x.message, done: true }, '*'); w.postMessage(e.data); };</script>";
+      
+      let timer = null;
+      const finish = note => {
+        clearTimeout(timer);
+        frame.remove();
+        status.textContent = note;
+        if (!out.textContent) out.textContent = "(no output)";
+        window.stopRun = null;
+      };
+      
+      const listen = e => {
+        if (e.source !== frame.contentWindow) return;
+        const d = e.data || {};
+        if (d.text !== undefined) out.textContent += String(d.text) + "\n";
+        if (d.started) {
+          status.textContent = "Running...";
+          clearTimeout(timer);
+          timer = setTimeout(() => finish("Stopped after 10 seconds."), 10000);
+        }
+        if (d.done) finish("Finished.");
+      };
+      
+      addEventListener("message", listen);
+      frame.onload = () => frame.contentWindow && frame.contentWindow.postMessage({ job, code, python }, "*");
+      timer = setTimeout(() => finish("Could not start. Check internet and try again."), 60000);
+      window.stopRun = () => { finish("Stopped."); box.remove(); };
+      
+      const closeBtn = document.createElement("button");
+      closeBtn.className = "main";
+      closeBtn.textContent = "✕";
+      closeBtn.onclick = () => { if (window.stopRun) window.stopRun(); box.remove(); };
+      
+      box.append(closeBtn, status, out, frame);
+      document.body.append(box);
+    }
+
+    // ============ PDF / WORD / EXCEL ============
+    function blocks(root) {
+      return [...root.querySelectorAll("h1,h2,h3,h4,p,li,pre,tr")].filter(n => !(n.tagName === "P" && n.closest("li"))).map(n => {
+        const copy = n.cloneNode(true);
+        copy.querySelectorAll("ul,ol").forEach(x => x.remove());
+        const text = n.tagName === "TR" ? [...n.cells].map(c => c.textContent.trim()).join("  |  ") : copy.textContent.trim();
+        return { tag: n.tagName, text: (n.tagName === "LI" ? "• " : "") + text };
+      }).filter(b => b.text);
+    }
+
+    async function savePdf(root) {
+      const script = document.createElement("script");
+      script.src = "https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js";
+      document.head.append(script);
+      await new Promise(resolve => script.onload = resolve);
+      
+      const pdf = new jsPDF.jsPDF();
+      let y = 20;
+      for (const b of blocks(root)) {
+        const head = b.tag[0] === "H";
+        pdf.setFont(b.tag === "PRE" ? "courier" : "helvetica", head ? "bold" : "normal");
+        pdf.setFontSize(head ? 12 : 9);
+        for (const line of pdf.splitTextToSize(b.text.replace(/[[\\]{2}]|\\uFE0F/gu, ""), 170)) {
+          if (y > 270) { pdf.addPage(); y = 20; }
+          pdf.text(line, 10, y);
+          y += head ? 7 : 5;
+        }
+        y += 3;
+      }
+      pdf.save("your-ai-output.pdf");
+    }
+
+    async function saveWord(root) {
+      const script = document.createElement("script");
+      script.src = "https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js";
+      document.head.append(script);
+      await new Promise(resolve => script.onload = resolve);
+      
+      const children = blocks(root).map(b => new docx.Paragraph({
+        heading: b.tag[0] === "H" ? "Heading" + b.tag[1] : undefined,
+        children: b.text.split("\n").map((line, i) => new docx.TextRun({ text: line, break: i ? 1 : 0 }))
+      }));
+      
+      saveBlob("your-ai-output.docx", await docx.Packer.toBlob(new docx.Document({ sections: [{ children }] })));
+    }
+
+    async function saveExcel(root) {
+      const script = document.createElement("script");
+      script.src = "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js";
+      document.head.append(script);
+      await new Promise(resolve => script.onload = resolve);
+      
+      const book = XLSX.utils.book_new();
+      root.querySelectorAll("table").forEach((table, i) => 
+        XLSX.utils.book_append_sheet(book, XLSX.utils.table_to_sheet(table, { raw: true }), "Table " + (i + 1))
+      );
+      XLSX.writeFile(book, "your-ai-output.xlsx");
+    }
+
+    function saveBlob(name, blob) {
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = name;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    }
+
+    // ============ VOICE / SPEAK ============
+    async function speakText() {
+      const msgText = $("question").value.trim();
+      if (!msgText) return;
+      
+      const voice = confirm("Male voice?") ? "male" : "female";
+      
+      fetch("/api/speak", {
+        method: "POST",
+        headers: { 
+          "Content-Type": "application/json", 
+          "Authorization": "Bearer " + token 
+        },
+        body: JSON.stringify({ text: msgText, voice: voice })
+      }).then(res => res.arrayBuffer()).then(data => {
+        const blob = new Blob([data], { type: "audio/mpeg" });
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        audio.play();
+      });
+    }
+
+    // ============ UTILITY FUNCTIONS ============
+    function tab(btn, tabName) {
+      // Update active tab
+      document.querySelectorAll('#tabs button').forEach(b => b.classList.remove('on'));
+      btn.classList.add('on');
+      
+      // Hide all tab contents
+      document.querySelectorAll('#page > div').forEach(d => d.hidden = true);
+      $(tabName).hidden = false;
+    }
+
+    function openArtifacts() {
+      $('artifactsModal').hidden = false;
+      // Load saved artifacts
+      const saved = localStorage.getItem("artifacts");
+      if (saved) {
+        const artifacts = JSON.parse(saved);
+        const list = $('#artifactsList');
+        list.innerHTML = artifacts.map((a, i) => `
+          <div style="margin:8px 0; padding:8px; background:var(--card); border-radius:8px">
+            <div style="font-weight:600; margin-bottom:4px">Artifact ${i+1}</div>
+            <a href="${a.html}" target="_blank" style="color:var(--accent);">View</a> | 
+            <button onclick="downloadArtifact(${i})">Download</button>
+          </div>
+        `).join("");
+      }
+    }
+
+    function downloadArtifact(idx) {
+      const saved = localStorage.getItem("artifacts");
+      if (saved) {
+        const artifacts = JSON.parse(saved);
+        const a = document.createElement("a");
+        a.href = artifacts[idx];
+        a.download = "artifact-" + idx + ".html";
+        a.click();
+      }
+    }
+
+    function openMore() {
+      // Show more options
+      const options = prompt("More options:\n1. Save current session\n2. Export chat\n3. Clear memory\n4. Nothing");
+      if (options === "1") saveChatSession();
+      else if (options === "2") exportChat();
+      else if (options === "3") clearMemory();
+    }
+
+    function saveChatSession() {
+      const chatHtml = $('chat').innerHTML;
+      const blob = new Blob([chatHtml], { type: "text/html" });
+      saveBlob("chat-session.html", blob);
+      alert("Chat session saved!");
+    }
+
+    function exportChat() {
+      const chatMessages = [];
+      document.querySelectorAll('#chat .message').forEach((msg, i) => {
+        const role = msg.classList.contains("user") ? "user" : "assistant";
+        const content = msg.textContent || "";
+        chatMessages.push({ role, content: marked.parse(content).textContent });
+      });
+      localStorage.setItem("exportedChat", JSON.stringify(chatMessages));
+      alert("Chat exported to local storage!");
+    }
+
+    function clearMemory() {
+      if (confirm("Clear all memories?")) {
+        // Clear memories via API
+        fetch("/api/memory", { method: "POST", 
+          headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+          body: JSON.stringify({ remove: 0, text: "clear all" }) 
+        }).then(() => alert("Memory cleared!"));
+      }
+    }
+
+    function openFriends(init) {
+      // Simple friends modal
+      const html = `
+        <div style="position:fixed; inset:0; z-index:20; background:rgba(0,0,0,0.8); display:flex; align-items:center; justify-content:center">
+          <div style="background:var(--card); padding:20px; border-radius:16px; width:90%; max-width:400px">
+            <h3>Friends Place</h3>
+            <p>This feature is coming soon! You'll be able to add friends, send messages, and share posts.</p>
+            <button onclick="this.parentElement.parentElement.remove()">Close</button>
+          </div>
+        </div>
+      `;
+      document.body.insertAdjacentHTML('beforeend', html);
+    }
+
+    function openSettings() {
+      $('settingsModal').hidden = false;
+    }
+
+    function changePassword() {
+      const newPass = prompt("Enter new password (8+ characters):");
+      if (newPass && newPass.length >= 8) {
+        fetch("/api/password", {
+          method: "POST",
+          headers: { 
+            "Content-Type": "application/json", 
+            "Authorization": "Bearer " + token 
+          },
+          body: JSON.stringify({ 
+            oldKey: $("password").value, 
+            newKey: newPass 
+          }
+        }).then(res => res.json()).then(data => {
+          if (data.ok) alert("Password changed successfully!");
+          else alert("Failed: " + (data.error || "Unknown error"));
+        });
+      }
+    }
+
+    function newChat() {
+      if (confirm("Start a new chat?")) {
+        // Clear chat and reset
+        $('chat').innerHTML = "";
+        $("question").value = "";
+        grow();
+        save("chats", []); // Clear stored chats
+        alert("New chat started!");
+      }
+    }
+
+    // ============ KEYBOARD SHORTCUTS ============
+    document.addEventListener("keydown", (e) => {
+      // Ctrl/Enter to send
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        sendOrTalk();
+      }
+      // Escape to close modals
+      if (e.key === "Escape") {
+        $('.modal-overlay.visible')?.hidden = true;
+        $('imageModal').hidden = true;
+        $('videoModal').hidden = true;
+        $('settingsModal').hidden = true;
+        $('artifactsModal').hidden = true;
+      }
+    });
+
+    // ============ INITIALIZE ============
+    grow();
+    
+    // Add some welcome message on first chat
+    if (chats.length === 0) {
+      const welcome = document.createElement("div");
+      welcome.className = "message";
+      welcome.innerHTML = `<p>Hello! I'm YOUR AI — your free advanced assistant. I can chat, generate images, run code, create documents, and much more. How can I help you today?</p>`;
+      $('chat').appendChild(welcome);
+    }
+  </script>
+</body>
+</html>
