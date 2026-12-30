@@ -338,7 +338,7 @@ header>button[aria-label="Chat history"]{visibility:hidden}
 .md :not(pre) > code { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.85em; background:#8080802e; border:0; border-radius:6px; padding:2px 6px; -webkit-box-decoration-break:clone; box-decoration-break:clone; }
 .md pre { line-height:1.5; }
 .md table { font-size:15px; line-height:1.45; margin:0 0 16px; }
-.md hr { border:0; border-top:1px solid var(--line); margin:24px 0; }
+.md hr { display:none; }
 </style>
 <body>
 
@@ -1693,11 +1693,52 @@ async function makeImage(prompt) {
 }
 
 // Turns the AI's Markdown into clean text, removing anything unsafe (images allowed for generation)
+// ---------- Maths: turns LaTeX code into readable symbols ----------
+const SYMBOLS = { to:"→", rightarrow:"→", Rightarrow:"⇒", implies:"⇒", iff:"⇔", leftrightarrow:"↔", infty:"∞", times:"×", cdot:"·", div:"÷", pm:"±",
+  le:"≤", leq:"≤", ge:"≥", geq:"≥", ne:"≠", neq:"≠", approx:"≈", equiv:"≡", sim:"∼", varepsilon:"ε", epsilon:"ε", alpha:"α", beta:"β", gamma:"γ", delta:"δ",
+  Delta:"Δ", theta:"θ", lambda:"λ", mu:"μ", pi:"π", rho:"ρ", sigma:"σ", Sigma:"Σ", phi:"φ", omega:"ω", Omega:"Ω", sum:"Σ", prod:"∏", int:"∫", partial:"∂",
+  forall:"∀", exists:"∃", in:"∈", notin:"∉", subset:"⊂", subseteq:"⊆", cup:"∪", cap:"∩", emptyset:"∅", ldots:"…", cdots:"…", dots:"…", angle:"∠",
+  degree:"°", circ:"∘", therefore:"∴", because:"∵", mid:"|", lvert:"|", rvert:"|", lfloor:"⌊", rfloor:"⌋", lceil:"⌈", rceil:"⌉", langle:"⟨", rangle:"⟩" };
+const UP = { 0:"⁰",1:"¹",2:"²",3:"³",4:"⁴",5:"⁵",6:"⁶",7:"⁷",8:"⁸",9:"⁹","+":"⁺","-":"⁻","−":"⁻","(":"⁽",")":"⁾",n:"ⁿ",N:"ᴺ",i:"ⁱ",k:"ᵏ",x:"ˣ",m:"ᵐ","∘":"°" };
+const DOWN = { 0:"₀",1:"₁",2:"₂",3:"₃",4:"₄",5:"₅",6:"₆",7:"₇",8:"₈",9:"₉","+":"₊","-":"₋","−":"₋","(":"₍",")":"₎",n:"ₙ",i:"ᵢ",k:"ₖ",x:"ₓ",m:"ₘ" };
+const script = (text, map, mark) => [...text].every(c => c in map) ? [...text].map(c => map[c]).join("") : mark + (text.length > 1 ? "(" + text + ")" : text);
+const group = x => /^[\p{L}\p{N}.]+$/u.test(x) ? x : "(" + x + ")";
+
+function readableMath(tex) {
+  let t = tex.replace(/\\(begin|end)\{[a-z*]+\}(\{[^{}]*\})?/g, "").replace(/\\\\(\[[^\]]*\])?/g, "\n").replace(/&/g, "")
+    .replace(/\\(left|right|bigl|bigr|Bigl|Bigr|big|Big|displaystyle|limits)(?![a-zA-Z])\.?/g, "")
+    .replace(/\\(qquad|quad)(?![a-zA-Z])/g, "  ").replace(/\\[,;: ]/g, " ").replace(/\\!/g, "")
+    .replace(/\\([{}%$#_])/g, (all, c) => c === "{" ? "❴" : c === "}" ? "❵" : c);
+  // Work from the innermost braces outwards
+  for (let i = 0, before = ""; i < 8 && before !== t; i++) {
+    before = t;
+    t = t.replace(/\\(?:text|textbf|mathrm|mathbf|mathit|mathbb|operatorname|boxed|underline|overline)\{([^{}]*)\}/g, "$1")
+      .replace(/\\(?:underbrace|overbrace)\{((?:[^{}]|\{[^{}]*\})*)\}(?:[_^]\{[^{}]*\})?/g, "$1")
+      .replace(/\^\{([^{}]*)\}/g, (all, x) => script(x.replace(/\\circ/g, "∘"), UP, "^"))
+      .replace(/_\{([^{}]*)\}/g, (all, x) => /\\to(?![a-z])/.test(x) ? " (" + x + ")" : script(x, DOWN, "_"))
+      .replace(/\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}/g, (all, a, b) => group(a) + "/" + group(b))
+      .replace(/\\sqrt\{([^{}]*)\}/g, (all, x) => "√" + group(x));
+  }
+  return t.replace(/\^\\circ/g, "°").replace(/\^([\p{L}\p{N}])/gu, (all, x) => script(x, UP, "^")).replace(/_([\p{L}\p{N}])/gu, (all, x) => script(x, DOWN, "_"))
+    .replace(/\\([a-zA-Z]+)/g, (all, name) => Object.hasOwn(SYMBOLS, name) ? SYMBOLS[name] : name)
+    .replace(/[{}]/g, "").replace(/❴/g, "{").replace(/❵/g, "}").replace(/[ \t]{3,}/g, "  ")
+    .split("\n").map(line => line.trim()).filter(Boolean).join("\n").replace(/([*_`\[\]])/g, "\\$1").replace(/\s*([<>])\s*/g, " $1 ");
+}
+
+// Finds the maths in an answer; code blocks stay exactly as written
+function prettyMath(text) {
+  return String(text || "").split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, i) => i % 2 ? part : part
+    .replace(/\\\[([\s\S]*?)\\\]|\$\$([\s\S]*?)\$\$/g, (all, a, b) => "\n\n" + readableMath(a ?? b).replace(/\n=\n/g, " = ") + "\n\n")
+    .replace(/\\\(([\s\S]*?)\\\)/g, (all, a) => readableMath(a))
+    .replace(/\$(?!\s)([^$\n]*[\\^_{][^$\n]*?)\$/g, (all, a) => readableMath(a))
+  ).join("");
+}
+
 // Removes citation marks such as 【1】 that are not links
 const noFakeCites = text => String(text || "").replace(/[ \t]*【\d+[^】\n]*】/g, "");
 
 // What to show while an answer is still being typed: no citation numbers or half-made links
-const whileTyping = text => text.includes("```") ? noFakeCites(text) : noFakeCites(text)
+const whileTyping = text => text.includes("```") ? noFakeCites(text) : noFakeCites(prettyMath(text))
   .replace(/\[([^\]\n]*)\]\(<?https?:\/\/[^\s<>]*>?\)/g, "$1")
   .replace(/(?<=[\p{L}\p{N}.,!?")])[ \t]*\[\d{1,2}(?:\s*,\s*\d{1,2})*\]/gu, "");
 
@@ -1720,6 +1761,7 @@ function plainLinks(node, text) {
 }
 
 function format(node, text) {
+  text = prettyMath(text);
   if (!window.marked || !window.DOMPurify) return plainLinks(node, text);
   const body = el("div", "md", "");
   body.innerHTML = DOMPurify.sanitize(marked.parse(text, { breaks: true }), {
