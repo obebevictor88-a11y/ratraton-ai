@@ -449,10 +449,24 @@ function checkLinks(text, sources, message, images, cited) {
   return text.replace(/\u0000/g, "").split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, i) => i % 2 ? part : clean(part)).join("");
 }
 
+// With no search, a dated article address that nobody gave the model is very likely made up
+function dropInventedLinks(text, known) {
+  let removed = false;
+  const invented = url => {
+    const path = url.replace(/^https?:\/\/[^\/]+/, "").replace(/[).,;:!?*_]+$/, "");
+    if (!/20\d\d/.test(path) || known.includes(url.replace(/[).,;:!?*_\/]+$/, ""))) return false;
+    return removed = true;
+  };
+  const out = text.split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, i) => i % 2 ? part : part
+    .replace(/\[([^\[\]]*)\]\(\s*<?(https?:\/\/[^\s<>)]+)>?\s*\)/g, (all, label, url) => invented(url) ? label : all)
+    .replace(/<?(https?:\/\/[^\s<>"'`|\[\]()]+)>?/g, (all, url) => invented(url) ? "(link removed)" : all)).join("");
+  return removed ? out + "\n\n> ⚠️ I removed links I could not check. Turn on web search to get real sources." : out;
+}
+
 function finishReply(text, web, message, question, images = []) {
   // Nothing was searched: only remove citation numbers that point to nothing (code stays as written)
   if (!web.sources.length && !web.failed) {
-    return text.split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, i) => {
+    return dropInventedLinks(text, message + (web.known || "")).split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, i) => {
       if (i % 2) return part;
       part = part.replace(/[ \t]*【\d+[^】\n]*】/g, "");
       // [1] may be real when it comes from the user's own text or document
@@ -899,7 +913,7 @@ export default {
         }
       }
 
-      const web = { sources: [], searches: 0, failed: false, important: isImportant(message + " " + searchQuery), links, doc: Boolean(doc) };
+      const web = { sources: [], searches: 0, failed: false, important: isImportant(message + " " + searchQuery), links, doc: Boolean(doc), known: [doc, project, JSON.stringify(memories), ...history.map(m => m.content)].join("\n") };
       let webBlock = "";
       if (wanted) {
         web.searches++;
