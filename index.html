@@ -95,7 +95,9 @@ header { display:flex; justify-content:space-between; align-items:center; paddin
 .md code { font-size:14px; }
 .md table { display:block; overflow-x:auto; border-collapse:collapse; }
 .md th, .md td { border:1px solid var(--line); padding:6px 10px; }
-.md a { color:var(--accent); }
+.md a { color:var(--accent); text-decoration:underline; text-underline-offset:2px; overflow-wrap:anywhere; cursor:pointer; touch-action:manipulation; }
+.md li { margin:6px 0; }
+.md.plain { white-space:pre-wrap; }
 .alert { position:relative; }
 .alert::after { content:""; position:absolute; top:4px; right:4px; width:10px; height:10px; border-radius:50%; background:#ff4d6d; }
 /* Chat style */
@@ -906,7 +908,7 @@ async function runAgent(task, history, note) {
     { agent: true, history, doc, web, query: task, message: task, model: "pro" },
     (delta, full) => {
       // Live update while the final answer streams in
-      note.textContent = full || "🧠 Working...";
+      note.textContent = whileTyping(full) || "🧠 Working...";
       $("chat").scrollTop = $("chat").scrollHeight;
     }
   );
@@ -1671,8 +1673,34 @@ async function makeImage(prompt) {
 }
 
 // Turns the AI's Markdown into clean text, removing anything unsafe (images allowed for generation)
+// Removes citation marks such as 【1】 that are not links
+const noFakeCites = text => String(text || "").replace(/[ \t]*【\d+[^】\n]*】/g, "");
+
+// What to show while an answer is still being typed: no citation numbers or half-made links
+const whileTyping = text => text.includes("```") ? noFakeCites(text) : noFakeCites(text)
+  .replace(/\[([^\]\n]*)\]\(<?https?:\/\/[^\s<>]*>?\)/g, "$1")
+  .replace(/(?<=[\p{L}\p{N}.,!?")])[ \t]*\[\d{1,2}(?:\s*,\s*\d{1,2})*\]/gu, "");
+
+// If the Markdown tools fail to load, still make real links, using only text nodes (no HTML)
+function plainLinks(node, text) {
+  const body = el("div", "md plain", "");
+  const link = /\[([^\]\n]+)\]\((?:<(https?:\/\/[^<>\s]+)>|(https?:\/\/[^\s)]+))\)/g;
+  let last = 0, found;
+  while ((found = link.exec(text))) {
+    const a = document.createElement("a");
+    a.href = found[2] || found[3];
+    a.textContent = found[1];
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    body.append(text.slice(last, found.index), a);
+    last = link.lastIndex;
+  }
+  body.append(text.slice(last));
+  node.replaceChildren(body);
+}
+
 function format(node, text) {
-  if (!window.marked || !window.DOMPurify) return;
+  if (!window.marked || !window.DOMPurify) return plainLinks(node, text);
   const body = el("div", "md", "");
   body.innerHTML = DOMPurify.sanitize(marked.parse(text, { breaks: true }), {
     ALLOWED_TAGS: ["p", "br", "strong", "em", "b", "i", "ul", "ol", "li", "h1", "h2", "h3", "h4", "code", "pre", "blockquote", "a", "table", "thead", "tbody", "tr", "th", "td", "img", "hr"],
@@ -1863,6 +1891,8 @@ function actions(m, node) {
 }
 
 function bubble(m) {
+  // Also cleans answers saved before this fix
+  if (m.role !== "user") m.content = noFakeCites(m.content);
   const node = el("div", "message " + (m.role === "user" ? "user" : "ai"), m.content);
   if (m.role !== "user") {
     format(node, m.content);
@@ -2476,7 +2506,7 @@ async function sendMessage(old) {
       ({ status, data } = await streamChat(
         { message: prompt, history, model: $("model").value, image, web, doc },
         (delta, full) => {
-          reply.textContent = full || "Thinking...";
+          reply.textContent = whileTyping(full) || "Thinking...";
           $("chat").scrollTop = $("chat").scrollHeight;
         }
       ));
