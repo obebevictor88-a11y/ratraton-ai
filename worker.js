@@ -201,7 +201,8 @@ Web search rules:
 - Prefer official and well-established sources. If sources disagree, say so.
 - Separate confirmed facts from rumours, predictions and opinions.
 - If the results do not prove or disprove a claim, say clearly: "I could not verify this."
-- Do not write headlines, web addresses or a Sources list, and do not talk about what is clickable. Summarise in your own words with [n]; the app adds the real article titles as links.`;
+- Do not write headlines, web addresses or a Sources list, and do not talk about what is clickable. Summarise in your own words with [n]; the app adds the real article titles as links.
+- People read on phones: for news, use a short bulleted list, never a table, and never a 'Headline' or 'click to read' column.`;
 
 // "yes" = search, "no" = do not search, "maybe" = ask the small router model
 function needsSearch(text) {
@@ -392,6 +393,13 @@ function checkLinks(text, sources, message, images, cited) {
         const source = find(url);
         if (source) return hold(use(source));
         return url.startsWith("/img/") || fromUser(url) ? hold(all) : label;
+      })
+      // in a table, a cell holding only a citation shows the real article title
+      .replace(/(\|[ \t]*)(?:\(?(?:\[\d{1,2}\]|【\d{1,2}[^】|\n]*】)\)?)(?=[ \t]*\|)/g, (all, start) => {
+        const source = sources[Number(all.slice(start.length).match(/\d+/)[0]) - 1];
+        if (!source) return start;
+        cited.add(source);
+        return start + hold("[" + safeLabel(source.title) + "](" + safeUrl(source.url) + ")");
       })
       // citation numbers such as [1], [1, 3] or 【1†source】; numbers that do not exist are dropped
       .replace(/[ \t]*(?:\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\]|【(\d{1,2})[^】]*】)/g, (all, list, single) => {
