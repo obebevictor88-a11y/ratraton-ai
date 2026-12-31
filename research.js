@@ -144,8 +144,8 @@ export function labelClaim(claim, cited, all, english = true) {
   if (!pages.length) return { label: "Unverified", why: "only a search snippet was available" };
   const primary = pages.find(s => s.tier === "official" && (/\.(gov|mil)(\.|\/|$)/.test(new URL(s.url).hostname) || Object.entries(OFFICIAL).some(([d, [name, about]]) => s.publisher === name && about.test(claim))));
   if (primary) return { label: "Confirmed", why: "official source: " + primary.publisher };
-  const solid = pages.filter(s => (s.tier === "news" || s.tier === "research") && !missingFrom(claim, [s], english).length);
-  if (originCount(solid) >= 2) return { label: "Independently reported", why: [...new Set(solid.map(s => s.publisher))].join(" and ") };
+  const solid = pages.filter(s => (s.tier === "news" || s.tier === "research") && supports(claim, s, english));
+  if (originCount(solid) >= 2) return { label: "Independently verified", why: [...new Set(solid.map(s => s.publisher))].join(" and ") };
   return { label: "Unverified", why: solid.length ? "one original report only" : "no established publisher" };
 }
 
@@ -169,4 +169,45 @@ export function factBlock(claims, detailed) {
   const show = claims.filter(c => c.unsupported || c.label === "Disputed" || c.label === "Alleged" || (detailed && c.cited)).slice(0, 5);
   const short = t => { const s = t.replace(/[\[\]()<>|]/g, "").replace(/https?:\S+/g, ""); return s.length > 80 ? s.slice(0, 77) + "…" : s; };
   return show.length ? "\n\n**Fact check** (automatic wording check, not proof)\n\n" + show.map(c => "- **" + c.label + ":** " + short(c.claim) + " (" + c.why + ")").join("\n") : "";
+}
+
+// ---------- Headlines ----------
+// A report that repeats an organisation's own announcement is not independent confirmation of it
+const repeatsAnnouncement = (claim, s) => Object.values(OFFICIAL).some(([name, about]) => about.test(claim) &&
+  new RegExp("\\b" + name + "(?:'s)?\\s+(?:\\w+\\s+)?(said|says|announced|announces|confirmed|stated)\\b|\\b(according to|announcement (by|from))\\s+" + name + "\\b", "i").test(flat(s.text || s.content)));
+
+// Stricter than a citation check: most of the claim's words, every detail, and no denial
+function supports(claim, s, english = true) {
+  const mine = words(claim), have = new Set(words(full(s)));
+  return mine.length > 0 && mine.filter(w => have.has(w)).length / mine.length >= 0.6 && !missingFrom(claim, [s], english).length &&
+    !(DENIAL.test(full(s)) && !DENIAL.test(claim)) && !repeatsAnnouncement(claim, s);
+}
+
+export function headlineLabel(source, all) {
+  const title = source.title;
+  if (HEDGE.test(title)) return { label: "Alleged", confirmed: false };
+  if (GUESS.test(title)) return { label: "Opinion or prediction", confirmed: false };
+  if (conflicts(title, all)) return { label: "Disputed", confirmed: false };
+  if (!source.text) return { label: "Unverified", confirmed: false };
+  const solid = all.filter(s => s.text && (s.tier === "news" || s.tier === "research") && supports(title, s));
+  if (originCount(solid) >= 2) return { label: "Independently verified", confirmed: true };
+  if (source.tier === "official") return { label: "Official announcement, not independently verified", confirmed: true };
+  return { label: repeatsAnnouncement(title, source) ? "Repeats an official announcement" : source.reliable ? "One report only" : "Unverified", confirmed: false };
+}
+
+// The app writes news lists itself, so an unchecked headline can never sit under "Confirmed"
+export function headlineReply(sources, line) {
+  const items = sources.slice(0, 8).map(s => ({ s, ...headlineLabel(s, sources) }));
+  const list = group => group.map(i => "- **" + i.label + ":** " + line(i.s)).join("\n");
+  const yes = items.filter(i => i.confirmed), no = items.filter(i => !i.confirmed);
+  return (yes.length ? "**Confirmed headlines**\n\n" + list(yes) : "I could not confirm any headline from these results.") +
+    (no.length ? "\n\n**Not confirmed**\n\n" + list(no) : "");
+}
+
+// Removes "verified" claims the model made for itself
+export function honestWording(text, claims = []) {
+  return text.split(/(```[\s\S]*?(?:```|$))/).map((part, i) => i % 2 ? part : part
+    .replace(/^([ \t]*(?:#{1,6}[ \t]*|\*\*))[^\n]*\b(confirmed|verified)\b[^\n]*$/gim, (all, mark) => /\b(not|un)/i.test(all) ? all : "**Reports**")
+    .replace(/[^\n.!?]*\bindependently (verified|confirmed)\b[^\n.!?]*[.!?]?/gi, sentence =>
+      /\b(not|no|never|cannot|couldn't|could not)\b|n't\b/i.test(sentence) || claims.some(c => c.label === "Independently verified" && sentence.includes(c.claim.slice(0, 40))) ? sentence : sentence + " *(not independently verified)*")).join("");
 }

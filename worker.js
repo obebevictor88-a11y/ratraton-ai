@@ -1,4 +1,4 @@
-import { publisherOf, isUnwanted, preferredDomains, SOCIAL_SITES, sameReport, originCount, excerpt, words, checkClaims, factBlock } from "./research.js";
+import { publisherOf, isUnwanted, preferredDomains, SOCIAL_SITES, sameReport, originCount, excerpt, words, checkClaims, factBlock, headlineReply, honestWording } from "./research.js";
 
 const SYSTEM = `You are RATRATON AI, a powerful, helpful and intelligent assistant created by obebevictor88.
 Use clean Markdown (short headings, bold, lists, tables) when it helps. Put code inside triple backtick blocks.
@@ -333,7 +333,7 @@ function chooseTopic(text) {
 
 // Decides about unclear questions and turns follow-ups ("what about him now?") into a full search query
 async function routeSearch(env, message, history) {
-  const context = history.slice(-4).map(m => m.role + ": " + m.content.split(/\n\n\*\*(?:Sources|Search results)/)[0].slice(0, 300)).join("\n");
+  const context = history.slice(-4).map(m => m.role + ": " + m.content.split(/\n\n\*\*(?:Sources|Search results|Confirmed headlines|Not confirmed)/)[0].slice(0, 300)).join("\n");
   const payload = {
     model: "openai/gpt-oss-20b",
     reasoning_effort: "low",
@@ -530,8 +530,13 @@ function dropInventedLinks(text, known) {
   return removed ? out + "\n\n> ⚠️ I removed links I could not check. Turn on web search to get real sources." : out;
 }
 
+// A request for a list of news, not for an explanation or a piece of writing
+const wantsHeadlines = text => /\b(news|headlines)\b/i.test(text) && !/\b(why|how|explain|summari[sz]e|compare|write|draft)\b/i.test(text);
+const headline = s => "[" + safeLabel(s.title) + "](" + safeUrl(s.url) + ")\n  " + safeLabel(s.publisher) + " · " + showDate(s.date);
+
 function finishReply(text, web, message, question, images = []) {
   // Nothing was searched: only remove citation numbers that point to nothing (code stays as written)
+  if (!web.sources.length && web.failed) text = honestWording(text);
   if (!web.sources.length && !web.failed) {
     return dropInventedLinks(text, message + (web.known || "")).split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, i) => {
       if (i % 2) return part;
@@ -541,12 +546,16 @@ function finishReply(text, web, message, question, images = []) {
     }).join("");
   }
 
+  if (web.sources.length && wantsHeadlines(message || question)) {
+    return headlineReply(web.sources, headline) + (web.failed ? "\n\n> ⚠️ One of the searches failed, so this list may be incomplete." : "");
+  }
+
   // The app writes the source list itself, so drop any list the model added
   const body = text.replace(/\n+(?:#{1,4}\s*)?\**(?:sources|references)\**\s*:?\**[ \t]*\n(?:[ \t]*(?:[-*]|\d+\.|\[\d+\])[^\n]*(?:\n|$)|[ \t]*\n)+\s*$/i, "");
   const cited = new Set();
   const english = (body.match(/\b(the|and|is|of|to|in|was)\b/gi) || []).length > body.split(/\s+/).length * 0.08;
   const checked = checkClaims(body, web.sources, english);
-  let reply = checkLinks(checked.text, web.sources, message, images, cited);
+  let reply = checkLinks(honestWording(checked.text, checked.claims), web.sources, message, images, cited);
 
   if (!web.sources.length) return UNAVAILABLE + reply;
 
@@ -555,7 +564,7 @@ function finishReply(text, web, message, question, images = []) {
     reply += "\n\n> ⚠️ I could not match this answer to a specific source, so treat it as unverified.";
   } else if (cited.size && (web.important || isImportant(question))) {
     const used = [...cited];
-    if (!checked.claims.some(c => c.label === "Confirmed" || c.label === "Independently reported")) {
+    if (!checked.claims.some(c => c.label === "Confirmed" || c.label === "Independently verified")) {
       reply += "\n\n> ⚠️ Not confirmed: this has no official source and no two independent reports. Check before you share it.";
     }
   }
@@ -795,7 +804,7 @@ function trimHistory(history) {
   let room = HISTORY_BUDGET;
   for (let i = history.length - 1; i >= 0 && room > 200; i--) {
     let { role, content } = history[i];
-    if (i < history.length - 2) content = content.split(/\n\n\*\*(?:Sources|Search results)/)[0];
+    if (i < history.length - 2) content = content.split(/\n\n\*\*(?:Sources|Search results|Confirmed headlines|Not confirmed)/)[0];
     // The newest messages may be long (for example code being fixed); keep the start and the end
     const max = Math.min(room, i >= history.length - 2 ? 10000 : 3000);
     if (content.length > max) content = content.slice(0, Math.floor(max * 0.6)) + "\n[... middle left out ...]\n" + content.slice(-Math.floor(max * 0.35));
@@ -1080,7 +1089,7 @@ export default {
       const auto = !manual && !image && !doc ? needsSearch(message) : "no";
       const followUp = earlier.length && message.length < 100 && !/reply with only/i.test(message) &&
         /\b(he|she|they|him|her|it|that|them)\b|^(and|what about|how about)\b/i.test(message) &&
-        /\*\*(Sources|Search results)/.test(earlier[earlier.length - 1].content);
+        /\*\*(Sources|Search results|Confirmed headlines|Not confirmed)/.test(earlier[earlier.length - 1].content);
       const links = !image && !doc && wantsLinks(message);
       if (auto === "yes") wanted = true;
       if (links) {
@@ -1126,6 +1135,7 @@ export default {
         const { sources } = web;
         const notice = web.failed && !sources.length ? UNAVAILABLE : "";
         const finish = text => finishReply(text, web, message, searchQuery);
+        const hold = web.sources.length > 0 && wantsHeadlines(message || searchQuery);
 
         const content = image
           ? [{ type: "text", text: (message || "Describe this photo.") + docNote + webBlock }, { type: "image_url", image_url: { url: image } }]
@@ -1167,7 +1177,7 @@ export default {
                 const delta = chunk.choices?.[0]?.delta?.content || "";
                 if (delta) {
                   full += delta;
-                  yield "data: " + JSON.stringify({ delta }) + "\n\n";
+                  if (!hold) yield "data: " + JSON.stringify({ delta }) + "\n\n";
                 }
               }
             } catch (e) {
@@ -1188,7 +1198,7 @@ export default {
                 const delta = chunk.choices?.[0]?.delta?.content || "";
                 if (delta) {
                   full += delta;
-                  yield "data: " + JSON.stringify({ delta }) + "\n\n";
+                  if (!hold) yield "data: " + JSON.stringify({ delta }) + "\n\n";
                 }
               }
               full = finish(full.replace(/<think>[\s\S]*?<\/think>/g, "").trim());

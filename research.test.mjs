@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { publisherOf, isUnwanted, originCount, labelClaim, checkClaims } from "../research.js";
+import { publisherOf, isUnwanted, originCount, labelClaim, checkClaims, headlineReply, honestWording } from "../research.js";
 
 const body = "The central bank raised the interest rate to 27 percent on Tuesday in Abuja.";
 const src = (url, extra = {}) => ({ url, ...publisherOf(url), title: "Rate decision " + url, content: body, text: body, date: "", ...extra });
@@ -24,7 +24,7 @@ test("duplicate and syndicated copies count once", () => {
   assert.equal(originCount([a, src("https://punchng.com/c", { text: body + " (Reuters)" })]), 1);
 });
 test("two independent sources", () => {
-  assert.equal(label(claim, [a, b]), "Independently reported");
+  assert.equal(label(claim, [a, b]), "Independently verified");
   assert.equal(label(claim, [a]), "Unverified");
 });
 test("unsupported claims and invented details lose their citation", () => {
@@ -49,4 +49,23 @@ test("conflicting reports", () => {
 });
 test("snippet only is never confirmed", () => {
   assert.equal(label(claim, [{ ...a, text: "" }, { ...b, text: "", content: body }]), "Unverified");
+});
+const line = s => s.title + " " + s.url;
+const official = (extra = {}) => src("https://openai.com/n", { title: "OpenAI releases new voice feature for ChatGPT", text: "OpenAI releases a new voice feature for ChatGPT.", content: "", ...extra });
+test("unverified headlines never sit under confirmed", () => {
+  const out = headlineReply([official(), src("https://blog.example/x", { title: "Secret robot army revealed in Lagos" })], line);
+  const [yes, no] = out.split("**Not confirmed**");
+  assert.doesNotMatch(yes, /robot army/);
+  assert.match(no, /Unverified:\*\* Secret robot army/);
+});
+test("an announcement repeated by the press is not independent confirmation", () => {
+  const copy = url => src(url, { title: "ChatGPT gets voice feature", text: "OpenAI announced that it releases a new voice feature for ChatGPT.", content: "" });
+  const out = headlineReply([official(), copy("https://reuters.com/v"), copy("https://bbc.com/v")], line);
+  assert.match(out, /Official announcement, not independently verified/);
+  assert.doesNotMatch(out, /\*\*Independently verified/);
+});
+test("model cannot award its own verified heading or wording", () => {
+  const out = honestWording("## Latest verified news\nThis was independently verified by us.");
+  assert.doesNotMatch(out, /verified news/);
+  assert.match(out, /not independently verified/);
 });

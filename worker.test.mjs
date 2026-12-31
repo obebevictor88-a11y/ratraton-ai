@@ -344,5 +344,16 @@ await test("search timeout is reported", async () => {
   finally { globalThis.fetch = real; }
 });
 
+await test("news requests: the app writes labelled headlines and streams nothing unchecked", async () => {
+  const env = makeEnv(); const t = await join_(env, "ada");
+  search = () => [hit(1), hit(2), hit(3)];
+  model = () => ({ content: "## Latest verified news\nAliens landed." });
+  for (const extra of [{}, { model: "pro" }]) {
+    const r = await chat(env, t, { message: "news headlines about rice prices", stream: true, ...extra });
+    assert.doesNotMatch(r.data, /Aliens/);
+    assert.match(r.data, /Not confirmed/);
+  }
+});
+
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
 process.exit(failed ? 1 : 0);
