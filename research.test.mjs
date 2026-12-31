@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { publisherOf, isUnwanted, originCount, labelClaim, checkClaims, headlineReply, honestWording } from "../research.js";
+import { publisherOf, isUnwanted, originCount, labelClaim, checkClaims, headlineReply, honestWording, readable, sameReport } from "../research.js";
 
 const body = "The central bank raised the interest rate to 27 percent on Tuesday in Abuja.";
 const src = (url, extra = {}) => ({ url, ...publisherOf(url), title: "Rate decision " + url, content: body, text: body, date: "", ...extra });
@@ -15,8 +15,8 @@ test("trusted and untrusted publishers", () => {
 });
 test("official announcements confirm only their own organisation", () => {
   const o = src("https://openai.com/news/x", { text: "OpenAI today released a new voice feature for ChatGPT users.", content: "" });
-  assert.equal(label("OpenAI released a new voice feature for ChatGPT.", [o]), "Confirmed");
-  assert.notEqual(label("A new voice feature was released for users today.", [o]), "Confirmed");
+  assert.equal(label("OpenAI released a new voice feature for ChatGPT.", [o]), "Officially confirmed");
+  assert.notEqual(label("A new voice feature was released for users today.", [o]), "Officially confirmed");
 });
 test("duplicate and syndicated copies count once", () => {
   const long = Array.from({ length: 60 }, (_, i) => "word" + i).join(" ");
@@ -24,8 +24,8 @@ test("duplicate and syndicated copies count once", () => {
   assert.equal(originCount([a, src("https://punchng.com/c", { text: body + " (Reuters)" })]), 1);
 });
 test("two independent sources", () => {
-  assert.equal(label(claim, [a, b]), "Independently verified");
-  assert.equal(label(claim, [a]), "Unverified");
+  assert.equal(label(claim, [a, b]), "Independently corroborated");
+  assert.equal(label(claim, [a]), "Credibly reported — one established source");
 });
 test("unsupported claims and invented details lose their citation", () => {
   const r = checkClaims("The central bank raised the interest rate to 35 percent [1].", [a]);
@@ -56,16 +56,34 @@ test("unverified headlines never sit under confirmed", () => {
   const out = headlineReply([official(), src("https://blog.example/x", { title: "Secret robot army revealed in Lagos" })], line);
   const [yes, no] = out.split("**Not confirmed**");
   assert.doesNotMatch(yes, /robot army/);
-  assert.match(no, /Unverified:\*\* Secret robot army/);
+  assert.match(no, /Unverified — [^\n]*Secret robot army/);
 });
 test("an announcement repeated by the press is not independent confirmation", () => {
   const copy = url => src(url, { title: "ChatGPT gets voice feature", text: "OpenAI announced that it releases a new voice feature for ChatGPT.", content: "" });
   const out = headlineReply([official(), copy("https://reuters.com/v"), copy("https://bbc.com/v")], line);
-  assert.match(out, /Official announcement, not independently verified/);
-  assert.doesNotMatch(out, /\*\*Independently verified/);
+  assert.match(out, /Officially confirmed by a primary source/);
+  assert.doesNotMatch(out, /\*\*Independently corroborated/);
 });
 test("model cannot award its own verified heading or wording", () => {
   const out = honestWording("## Latest verified news\nThis was independently verified by us.");
   assert.doesNotMatch(out, /verified news/);
   assert.match(out, /not independently verified/);
+});
+test("a single Bloomberg report is credible, and a weak site is not", () => {
+  const one = src("https://bloomberg.com/a");
+  assert.equal(label(claim, [one]), "Credibly reported — one established source");
+  assert.match(headlineReply([{ ...one, title: claim }], line), /\*\*Credibly reported\*\*/);
+  assert.equal(label(claim, [src("https://unknown.example/a")]), "Unverified");
+});
+test("reports built on one original are not corroboration", () => {
+  const first = src("https://bloomberg.com/a"), copy = src("https://cnbc.com/b", { text: "Bloomberg News reported that " + body });
+  assert.ok(sameReport(first, copy));
+  assert.equal(label(claim, [first, copy]), "Credibly reported — one established source");
+});
+test("inaccessible pages are not treated as read", () => {
+  assert.equal(readable("Subscribe to continue reading. ".repeat(10)), "");
+  assert.match(headlineReply([{ ...a, text: "" }], line), /could not be read[\s\S]*retrieved for 0/);
+});
+test("section fronts are not articles", () => {
+  for (const u of ["https://reuters.com/", "https://reuters.com/world/"]) assert.ok(isUnwanted(u), u);
 });

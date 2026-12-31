@@ -46,10 +46,16 @@ export function publisherOf(url) {
   return make(host, "unknown");
 }
 
-// Search pages, tag pages and copy sites are not original articles
+// Short paywall or error pages are not the article
+export function readable(text) {
+  const t = String(text || "").trim();
+  return t.length >= 200 && !(t.length < 1200 && /subscribe to (continue|read)|sign in to (continue|read)|enable javascript|access denied|are you a robot/i.test(t)) ? t : "";
+}
+
+// Search pages, section fronts and copy sites are not original articles
 export function isUnwanted(url) {
   const u = new URL(url);
-  return Boolean(under(hostOf(url), COPIES)) || /^\/(search|tags?|topics?)(\/|$)/i.test(u.pathname) || (/google\.|bing\.com/.test(u.hostname) && u.searchParams.has("q"));
+  return Boolean(under(hostOf(url), COPIES)) || /^\/((world|business|technology|tech|news|politics|sport|markets|africa)\/?)?$/i.test(u.pathname) || /^\/(search|tags?|topics?)(\/|$)/i.test(u.pathname) || (/google\.|bing\.com/.test(u.hostname) && u.searchParams.has("q"));
 }
 
 export function preferredDomains(query) {
@@ -65,7 +71,8 @@ const full = s => [s.title, s.content, s.text, s.date].join(" ");
 
 // ---------- Independence ----------
 const WIRE = /(?:according to|reported by|first reported by|citing|originally published (?:by|on|in))\s+(?:the\s+)?(Reuters|Associated Press|AP\b|AFP|Bloomberg|Financial Times|BBC)|\((Reuters|AP|AFP)\)/i;
-const wireOf = s => { const m = String(s.content + " " + (s.text || "")).match(WIRE); if (!m) return ""; const name = (m[1] || m[2]).toLowerCase(); return name === "ap" || name === "associated press" ? "ap news" : name; };
+const REPORTED = /\b(Reuters|Associated Press|AP|AFP|Bloomberg|Financial Times|BBC)(?:\s+News)?\s+(?:first\s+)?(?:reported|reports)\b/;
+const wireOf = s => { const all = String(s.content + " " + (s.text || "")), m = all.match(WIRE) || all.match(REPORTED); if (!m) return ""; const name = (m[1] || m[2]).toLowerCase(); return name === "ap" || name === "associated press" ? "ap news" : name; };
 const shingles = s => { const w = flat(s.text || s.content).match(/[\p{L}\p{N}]+/gu) || []; return new Set(w.slice(0, 700).map((_, i) => w.slice(i, i + 5).join(" ")).slice(0, -4)); };
 
 export function sameReport(a, b) {
@@ -134,20 +141,28 @@ function conflicts(claim, sources) {
 export function labelClaim(claim, cited, all, english = true) {
   if (!cited.length) return { label: "Unverified", why: "no source cited" };
   const missing = missingFrom(claim, cited, english);
-  if (missing.length) return { label: "Unverified", why: missing.join(", ") + " not found in the cited page", unsupported: true, missing };
+  if (missing.length) return { label: "Unverified", why: missing.join(", ") + (cited.some(s => s.text) ? " not found in the cited page" : " not found in the search snippet (article not read)"), unsupported: true, missing };
   if (conflicts(claim, all)) return { label: "Disputed", why: "sources disagree" };
   const topic = words(claim);
   const hedged = HEDGE.test(claim) || cited.some(s => full(s).split(/(?<=[.!?])\s+/).some(line => HEDGE.test(line) && topic.filter(w => words(line).includes(w)).length >= topic.length * 0.6));
   if (hedged) return { label: "Alleged", why: "the source presents this as a claim" };
   if (GUESS.test(claim)) return { label: "Opinion or prediction", why: "not an established fact" };
   const pages = cited.filter(s => s.text);
-  if (!pages.length) return { label: "Unverified", why: "only a search snippet was available" };
+  if (!pages.length) return { label: "Unverified", why: "article text could not be read" };
   const primary = pages.find(s => s.tier === "official" && (/\.(gov|mil)(\.|\/|$)/.test(new URL(s.url).hostname) || Object.entries(OFFICIAL).some(([d, [name, about]]) => s.publisher === name && about.test(claim))));
-  if (primary) return { label: "Confirmed", why: "official source: " + primary.publisher };
-  const solid = pages.filter(s => (s.tier === "news" || s.tier === "research") && supports(claim, s, english));
-  if (originCount(solid) >= 2) return { label: "Independently verified", why: [...new Set(solid.map(s => s.publisher))].join(" and ") };
-  return { label: "Unverified", why: solid.length ? "one original report only" : "no established publisher" };
+  if (primary) return { label: "Officially confirmed", why: "primary source: " + primary.publisher };
+  const solid = pages.filter(s => established(s) && supports(claim, s, english));
+  if (originCount(solid) >= 2) return { label: "Independently corroborated", why: [...new Set(solid.map(s => s.publisher))].join(" and ") };
+  if (solid.length) return { label: ONE, why: solid[0].publisher };
+  // A report that only passes on a company's announcement is still credible reporting of what was announced
+  const relay = pages.find(s => established(s) && repeatsAnnouncement(claim, s));
+  if (relay) return { label: ONE, why: relay.publisher + ", repeating the organisation's announcement" };
+  return { label: "Unverified", why: "insufficient evidence" };
 }
+
+// Established publishers, and peer-reviewed journals. A preprint is not one.
+const established = s => s.tier === "news" || (s.tier === "research" && /^(Nature|Science|The Lancet|NEJM)$/.test(s.publisher));
+const ONE = "Credibly reported — one established source";
 
 // Splits an answer into claims, labels each, and drops citations that do not support their sentence
 export function checkClaims(text, sources, english = true) {
@@ -176,11 +191,10 @@ export function factBlock(claims, detailed) {
 const repeatsAnnouncement = (claim, s) => Object.values(OFFICIAL).some(([name, about]) => about.test(claim) &&
   new RegExp("\\b" + name + "(?:'s)?\\s+(?:\\w+\\s+)?(said|says|announced|announces|confirmed|stated)\\b|\\b(according to|announcement (by|from))\\s+" + name + "\\b", "i").test(flat(s.text || s.content)));
 
-// Stricter than a citation check: most of the claim's words, every detail, and no denial
+// Stricter than a citation check: at least half the claim's words and every detail (denials are caught by conflicts)
 function supports(claim, s, english = true) {
   const mine = words(claim), have = new Set(words(full(s)));
-  return mine.length > 0 && mine.filter(w => have.has(w)).length / mine.length >= 0.6 && !missingFrom(claim, [s], english).length &&
-    !(DENIAL.test(full(s)) && !DENIAL.test(claim)) && !repeatsAnnouncement(claim, s);
+  return mine.length > 0 && mine.filter(w => have.has(w)).length / mine.length >= 0.5 && !missingFrom(claim, [s], english).length && !repeatsAnnouncement(claim, s);
 }
 
 export function headlineLabel(source, all) {
@@ -188,20 +202,22 @@ export function headlineLabel(source, all) {
   if (HEDGE.test(title)) return { label: "Alleged", confirmed: false };
   if (GUESS.test(title)) return { label: "Opinion or prediction", confirmed: false };
   if (conflicts(title, all)) return { label: "Disputed", confirmed: false };
-  if (!source.text) return { label: "Unverified", confirmed: false };
-  const solid = all.filter(s => s.text && (s.tier === "news" || s.tier === "research") && supports(title, s));
-  if (originCount(solid) >= 2) return { label: "Independently verified", confirmed: true };
-  if (source.tier === "official") return { label: "Official announcement, not independently verified", confirmed: true };
-  return { label: repeatsAnnouncement(title, source) ? "Repeats an official announcement" : source.reliable ? "One report only" : "Unverified", confirmed: false };
+  if (!source.text) return { label: "Unverified — article text could not be read", confirmed: false };
+  const solid = all.filter(s => s.text && established(s) && supports(title, s));
+  if (originCount(solid) >= 2) return { label: "Independently corroborated", confirmed: true };
+  if (source.tier === "official") return { label: "Officially confirmed by a primary source (not independent confirmation)", confirmed: true };
+  if (established(source)) return { label: ONE + (repeatsAnnouncement(title, source) ? " (repeats an official announcement)" : ""), confirmed: false, credible: true };
+  return { label: "Unverified — insufficient evidence", confirmed: false };
 }
 
 // The app writes news lists itself, so an unchecked headline can never sit under "Confirmed"
 export function headlineReply(sources, line) {
   const items = sources.slice(0, 8).map(s => ({ s, ...headlineLabel(s, sources) }));
   const list = group => group.map(i => "- **" + i.label + ":** " + line(i.s)).join("\n");
-  const yes = items.filter(i => i.confirmed), no = items.filter(i => !i.confirmed);
-  return (yes.length ? "**Confirmed headlines**\n\n" + list(yes) : "I could not confirm any headline from these results.") +
-    (no.length ? "\n\n**Not confirmed**\n\n" + list(no) : "");
+  const sections = [["Confirmed headlines", items.filter(i => i.confirmed)], ["Credibly reported", items.filter(i => i.credible)], ["Not confirmed", items.filter(i => !i.confirmed && !i.credible)]];
+  const read = items.filter(i => i.s.text).length;
+  return sections.filter(([, g]) => g.length).map(([name, g]) => "**" + name + "**\n\n" + list(g)).join("\n\n") +
+    "\n\nFound " + items.length + " articles; article text was retrieved for " + read + ".";
 }
 
 // Removes "verified" claims the model made for itself
@@ -209,5 +225,5 @@ export function honestWording(text, claims = []) {
   return text.split(/(```[\s\S]*?(?:```|$))/).map((part, i) => i % 2 ? part : part
     .replace(/^([ \t]*(?:#{1,6}[ \t]*|\*\*))[^\n]*\b(confirmed|verified)\b[^\n]*$/gim, (all, mark) => /\b(not|un)/i.test(all) ? all : "**Reports**")
     .replace(/[^\n.!?]*\bindependently (verified|confirmed)\b[^\n.!?]*[.!?]?/gi, sentence =>
-      /\b(not|no|never|cannot|couldn't|could not)\b|n't\b/i.test(sentence) || claims.some(c => c.label === "Independently verified" && sentence.includes(c.claim.slice(0, 40))) ? sentence : sentence + " *(not independently verified)*")).join("");
+      /\b(not|no|never|cannot|couldn't|could not)\b|n't\b/i.test(sentence) || claims.some(c => c.label === "Independently corroborated" && sentence.includes(c.claim.slice(0, 40))) ? sentence : sentence + " *(not independently verified)*")).join("");
 }

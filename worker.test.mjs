@@ -16,9 +16,13 @@ const worker = mod.default;
 console.log = () => {}; // the Worker logs expected failures
 
 // ---------- fake services ----------
-let calls = [], model = () => ({ content: "ok" }), search = () => [];
+let calls = [], model = () => ({ content: "ok" }), search = () => [], extract = () => ({ results: [] });
 globalThis.fetch = async (url, options) => {
   const body = options?.body ? JSON.parse(options.body) : {};
+  if (url.endsWith("/extract")) {
+    calls.push({ extract: body });
+    return Response.json(extract(body));
+  }
   if (url.includes("tavily")) {
     calls.push({ search: body });
     const found = search(body);
@@ -71,6 +75,7 @@ const lastModel = () => calls.filter(c => c.body).at(-1).body;
 let passed = 0, failed = 0;
 async function test(name, run) {
   calls = []; model = () => ({ content: "ok" }); search = () => [];
+  extract = () => ({ results: [] });
   try { await run(); passed++; process.stdout.write("pass  " + name + "\n"); }
   catch (e) { failed++; process.stdout.write("FAIL  " + name + "\n      " + e.message.split("\n").slice(0, 6).join("\n      ") + "\n"); }
 }
@@ -353,6 +358,19 @@ await test("news requests: the app writes labelled headlines and streams nothing
     assert.doesNotMatch(r.data, /Aliens/);
     assert.match(r.data, /Not confirmed/);
   }
+});
+
+await test("missing article text is retrieved once, and weak sites are not searched again", async () => {
+  const env = makeEnv(); const t = await join_(env, "ada");
+  const text = "Rice traders in Kano said on Monday that supplies had improved after the harvest. ".repeat(4);
+  search = () => [hit(1), hit(2, { url: "https://weak.example/rice" })];
+  extract = body => ({ results: [{ url: body.urls[0], raw_content: text }] });
+  model = () => ({ content: "Supplies had improved after the harvest [1]." });
+  await chat(env, t, { message: "rice supply in kano", web: true });
+  assert.equal(calls.filter(c => c.extract).length, 1);
+  assert.deepEqual(calls.find(c => c.extract).extract.urls, ["https://www.reuters.com/a1"]);
+  assert.ok(calls.filter(c => c.search)[1].search.exclude_domains.includes("weak.example"));
+  assert.match(lastModel().messages.at(-1).content, /"full_page":true/);
 });
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);

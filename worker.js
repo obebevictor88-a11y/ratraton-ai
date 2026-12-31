@@ -1,4 +1,4 @@
-import { publisherOf, isUnwanted, preferredDomains, SOCIAL_SITES, sameReport, originCount, excerpt, words, checkClaims, factBlock, headlineReply, honestWording } from "./research.js";
+import { publisherOf, isUnwanted, preferredDomains, SOCIAL_SITES, sameReport, originCount, excerpt, words, checkClaims, factBlock, headlineReply, honestWording, readable } from "./research.js";
 
 const SYSTEM = `You are RATRATON AI, a powerful, helpful and intelligent assistant created by obebevictor88.
 Use clean Markdown (short headings, bold, lists, tables) when it helps. Put code inside triple backtick blocks.
@@ -284,7 +284,7 @@ Web search rules:
 - For facts that may have changed, rely on the results over your own training, and check the dates.
 - Put the result number right after each claim it supports, like [1] or [1][3]. The app turns numbers into links. Cite a result only if its text really says that.
 - Never write a web address, headline, date or publisher that is not in the results.
-- For important news, rely on at least two different publishers. If only one reports it, say it is reported by that one and not yet confirmed. Several sites repeating one original report count as one.
+- A single established publisher such as Reuters, AP, BBC, Bloomberg or the Financial Times is credible: say "X reports", not "unverified". For important news, look for a second independent report. Several sites repeating one original report count as one.
 - Prefer official and well-established sources. If sources disagree, say so.
 - Separate confirmed facts from rumours, predictions and opinions. Keep words like "alleged" when the source uses them.
 - Write one fact per sentence, each with its own [n]. Cite every source that supports it.
@@ -333,7 +333,7 @@ function chooseTopic(text) {
 
 // Decides about unclear questions and turns follow-ups ("what about him now?") into a full search query
 async function routeSearch(env, message, history) {
-  const context = history.slice(-4).map(m => m.role + ": " + m.content.split(/\n\n\*\*(?:Sources|Search results|Confirmed headlines|Not confirmed)/)[0].slice(0, 300)).join("\n");
+  const context = history.slice(-4).map(m => m.role + ": " + m.content.split(/\n\n\*\*(?:Sources|Search results|Confirmed headlines|Credibly reported|Not confirmed)/)[0].slice(0, 300)).join("\n");
   const payload = {
     model: "openai/gpt-oss-20b",
     reasoning_effort: "low",
@@ -394,11 +394,11 @@ async function searchWeb(env, owner, rawQuery, topic, important) {
   if (hard && await spend(env, "search", owner, 2, SEARCH_LIMIT)) depth = "advanced";
   else if (!await spend(env, "search", owner, 1, SEARCH_LIMIT)) return { error: "Daily web search limit reached." };
 
-  const ask = async (kind, range, deep = "basic") => {
+  const ask = async (kind, range, deep = "basic", skip = []) => {
     const res = await fetch("https://api.tavily.com/search", {
       method: "POST",
       headers: { "Authorization": "Bearer " + env.TAVILY_API_KEY, "Content-Type": "application/json" },
-      body: JSON.stringify({ query, topic: kind, search_depth: deep, max_results: 8, include_published_date: true, include_raw_content: "text", include_domains: preferredDomains(query), include_domains_mode: "prefer", ...(range ? { time_range: range } : {}), ...(important ? { exclude_domains: SOCIAL_SITES } : {}) }),
+      body: JSON.stringify({ query, topic: kind, search_depth: deep, max_results: 8, include_published_date: true, include_raw_content: "text", include_domains: preferredDomains(query), include_domains_mode: "prefer", ...(range ? { time_range: range } : {}), ...(important || skip.length ? { exclude_domains: [...(important ? SOCIAL_SITES : []), ...skip] } : {}) }),
       signal: AbortSignal.timeout(SEARCH_TIMEOUT)
     });
     if (!res.ok) throw Object.assign(new Error("Search failed (" + res.status + ")"), { status: res.status });
@@ -417,7 +417,7 @@ async function searchWeb(env, owner, rawQuery, topic, important) {
       const url = /[\s<>]/.test(r.url) ? new URL(r.url).href : r.url;
       const source = publisherOf(url);
       const score = Number(r.score) || 0;
-      return { title: tidy(r.title, 160) || "Untitled page", url, ...source, date: tidy(r.published_date, 40), content: tidy(r.content, 600), text: tidy(String(r.raw_content || "").slice(0, 8000), 6000), score, rank: score + (source.tier === "official" ? 0.3 : source.reliable ? 0.2 : source.tier === "social" ? -0.3 : 0) };
+      return { title: tidy(r.title, 160) || "Untitled page", url, ...source, date: tidy(r.published_date, 40), content: tidy(r.content, 600), text: readable(tidy(String(r.raw_content || "").slice(0, 8000), 6000)), score, rank: score + (source.tier === "official" ? 0.3 : source.reliable ? 0.2 : source.tier === "social" ? -0.3 : 0) };
     });
 
   try {
@@ -429,7 +429,8 @@ async function searchWeb(env, owner, rawQuery, topic, important) {
     const weak = results.length < 3 || !results.some(r => !r.score || r.score >= 0.4) || (important && originCount(results.filter(r => r.reliable)) < 2);
     // A rejected key or a used-up plan will not work on a second try
     if (weak && ![401, 403, 429, 432, 433].includes(failure?.status) && await spend(env, "search", owner, 1, SEARCH_LIMIT)) {
-      try { results = results.concat(prepare(await ask(topic === "general" ? "news" : "general", ""))); }
+      const skip = [...new Set(results.filter(r => !r.reliable).map(r => new URL(r.url).hostname))];
+      try { results = results.concat(prepare(await ask(topic === "general" ? "news" : "general", "", "basic", skip))); }
       catch (e) { failure = failure || e; }
     }
     if (!results.length && failure) throw failure;
@@ -441,6 +442,23 @@ async function searchWeb(env, owner, rawQuery, topic, important) {
       .filter((r, i, list) => !list.slice(0, i).some(o => o.publisher !== r.publisher && sameReport(o, r)))
       .slice(0, 6).map(({ rank, score, ...r }) => r);
     if (!results.length) return { error: "No results found" };
+    // One extra call for established or official articles whose text the search did not return
+    const unread = results.filter(r => r.reliable && !r.text).map(r => r.url);
+    if (unread.length && await spend(env, "search", owner, 1, SEARCH_LIMIT)) {
+      try {
+        const res = await fetch("https://api.tavily.com/extract", {
+          method: "POST",
+          headers: { "Authorization": "Bearer " + env.TAVILY_API_KEY, "Content-Type": "application/json" },
+          body: JSON.stringify({ urls: unread.slice(0, 5), extract_depth: "basic" }),
+          signal: AbortSignal.timeout(SEARCH_TIMEOUT)
+        });
+        const pages = res.ok ? (await res.json()).results || [] : [];
+        for (const page of pages) {
+          const hit = results.find(r => r.url === page.url);
+          if (hit) hit.text = readable(tidy(String(page.raw_content || "").slice(0, 8000), 6000));
+        }
+      } catch (e) { console.log("Article retrieval failed:", e.message); }
+    }
     if (searchCache.size >= 100) searchCache.clear();
     searchCache.set(key, { at: Date.now(), results });
     return { results };
@@ -450,7 +468,10 @@ async function searchWeb(env, owner, rawQuery, topic, important) {
 }
 
 function addSources(sources, results, query = "") {
-  return results.map(r => {
+  return results
+    // a weak copy of a report already listed is not added again
+    .filter(r => r.reliable || !sources.some(o => o.url !== r.url && sameReport(o, r)))
+    .map(r => {
     let n = sources.findIndex(s => s.url === r.url) + 1;
     if (!n) n = sources.push(r);
     return { n, title: r.title, publisher: r.publisher, type: r.tier, url: r.url, date: r.date || "not given", content: excerpt(r, query), full_page: Boolean(r.text) };
@@ -564,8 +585,8 @@ function finishReply(text, web, message, question, images = []) {
     reply += "\n\n> ⚠️ I could not match this answer to a specific source, so treat it as unverified.";
   } else if (cited.size && (web.important || isImportant(question))) {
     const used = [...cited];
-    if (!checked.claims.some(c => c.label === "Confirmed" || c.label === "Independently verified")) {
-      reply += "\n\n> ⚠️ Not confirmed: this has no official source and no two independent reports. Check before you share it.";
+    if (!checked.claims.some(c => /^(Officially|Independently|Credibly)/.test(c.label))) {
+      reply += "\n\n> ⚠️ Not confirmed: I found no official source or established report that supports this. Check before you share it.";
     }
   }
   if (checked.claims.some(c => c.missing?.includes("figure"))) reply += "\n\n> ⚠️ Some figures here do not appear in the text retrieved from the cited page. Open the source to check them.";
@@ -804,7 +825,7 @@ function trimHistory(history) {
   let room = HISTORY_BUDGET;
   for (let i = history.length - 1; i >= 0 && room > 200; i--) {
     let { role, content } = history[i];
-    if (i < history.length - 2) content = content.split(/\n\n\*\*(?:Sources|Search results|Confirmed headlines|Not confirmed)/)[0];
+    if (i < history.length - 2) content = content.split(/\n\n\*\*(?:Sources|Search results|Confirmed headlines|Credibly reported|Not confirmed)/)[0];
     // The newest messages may be long (for example code being fixed); keep the start and the end
     const max = Math.min(room, i >= history.length - 2 ? 10000 : 3000);
     if (content.length > max) content = content.slice(0, Math.floor(max * 0.6)) + "\n[... middle left out ...]\n" + content.slice(-Math.floor(max * 0.35));
@@ -1089,7 +1110,7 @@ export default {
       const auto = !manual && !image && !doc ? needsSearch(message) : "no";
       const followUp = earlier.length && message.length < 100 && !/reply with only/i.test(message) &&
         /\b(he|she|they|him|her|it|that|them)\b|^(and|what about|how about)\b/i.test(message) &&
-        /\*\*(Sources|Search results|Confirmed headlines|Not confirmed)/.test(earlier[earlier.length - 1].content);
+        /\*\*(Sources|Search results|Confirmed headlines|Credibly reported|Not confirmed)/.test(earlier[earlier.length - 1].content);
       const links = !image && !doc && wantsLinks(message);
       if (auto === "yes") wanted = true;
       if (links) {
