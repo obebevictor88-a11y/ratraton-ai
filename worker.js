@@ -1,4 +1,4 @@
-import { publisherOf, isUnwanted, preferredDomains, SOCIAL_SITES, sameReport, originCount, excerpt, words, checkClaims, factBlock, headlineReply, honestWording, readable } from "./research.js";
+import { publisherOf, isUnwanted, preferredDomains, SOCIAL_SITES, sameReport, originCount, excerpt, words, checkClaims, factBlock, headlineReply, honestWording, readable, pageDetails, cleanTitle, isGeneric, relevantOnly } from "./research.js";
 
 const SYSTEM = `You are RATRATON AI, a powerful, helpful and intelligent assistant created by obebevictor88.
 Use clean Markdown (short headings, bold, lists, tables) when it helps. Put code inside triple backtick blocks.
@@ -377,6 +377,25 @@ function searchRange(query) {
   return "";
 }
 
+// Opens the article to get its real headline and publication date. Only known publishers and official sites are opened.
+async function readPage(source) {
+  try {
+    const res = await fetch(source.url, { headers: { "Accept": "text/html", "User-Agent": "RATRATON/1.0 (+https://ratraton-ai.obebevictor88.workers.dev/)" }, signal: AbortSignal.timeout(5000) });
+    if (!res.ok || !/html/i.test(res.headers.get("content-type") || "") || (res.url && publisherOf(res.url).publisher !== source.publisher)) throw new Error("page " + res.status);
+    // the details are near the top, so the rest of a large page is not downloaded
+    const reader = res.body.getReader(), decoder = new TextDecoder();
+    let html = "";
+    while (html.length < 200000) { const { done, value } = await reader.read(); if (done) break; html += decoder.decode(value, { stream: true }); }
+    reader.cancel().catch(() => {});
+    const page = pageDetails(html, source.publisher);
+    if (page.title) source.title = tidy(page.title, 200);
+    if (page.date) Object.assign(source, { date: page.date, dateFrom: "page" });
+    if (page.opinion) source.opinion = true;
+  } catch (e) {
+    source.pageFailed = true;
+  }
+}
+
 async function searchWeb(env, owner, rawQuery, topic, important) {
   if (!env.TAVILY_API_KEY) return { error: "Web search is not configured (missing TAVILY_API_KEY)." };
   const query = String(rawQuery || "").replace(/\s+/g, " ").trim().slice(0, 390);
@@ -417,7 +436,7 @@ async function searchWeb(env, owner, rawQuery, topic, important) {
       const url = /[\s<>]/.test(r.url) ? new URL(r.url).href : r.url;
       const source = publisherOf(url);
       const score = Number(r.score) || 0;
-      return { title: tidy(r.title, 160) || "Untitled page", url, ...source, date: tidy(r.published_date, 40), content: tidy(r.content, 600), text: readable(tidy(String(r.raw_content || "").slice(0, 8000), 6000)), score, rank: score + (source.tier === "official" ? 0.3 : source.reliable ? 0.2 : source.tier === "social" ? -0.3 : 0) };
+      return { title: tidy(r.title, 160) || "Untitled page", url, ...source, date: tidy(r.published_date, 40), dateFrom: "search", content: tidy(r.content, 600), text: readable(tidy(String(r.raw_content || "").slice(0, 8000), 6000)), score, rank: score + (source.tier === "official" ? 0.3 : source.reliable ? 0.2 : source.tier === "social" ? -0.3 : 0) };
     });
 
   try {
@@ -440,7 +459,8 @@ async function searchWeb(env, owner, rawQuery, topic, important) {
     // Best first, then drop syndicated copies so one report is never counted or shown twice
     results = results.sort((a, b) => b.rank - a.rank)
       .filter((r, i, list) => !list.slice(0, i).some(o => o.publisher !== r.publisher && sameReport(o, r)))
-      .slice(0, 6).map(({ rank, score, ...r }) => r);
+      .map(({ rank, score, ...r }) => r);
+    results = relevantOnly(results, query).slice(0, 6);
     if (!results.length) return { error: "No results found" };
     // One extra call for established or official articles whose text the search did not return
     const unread = results.filter(r => r.reliable && !r.text).map(r => r.url);
@@ -459,6 +479,14 @@ async function searchWeb(env, owner, rawQuery, topic, important) {
         }
       } catch (e) { console.log("Article retrieval failed:", e.message); }
     }
+    await Promise.all(results.filter(r => r.reliable).map(readPage));
+    for (const r of results) {
+      r.title = cleanTitle(r.title, r.publisher);
+      if (isGeneric(r.title, r.publisher)) Object.assign(r, { generic: true, title: "Original headline unavailable (" + r.publisher + ")" });
+    }
+    // a section or listing page has no headline of its own and nothing to read
+    results = results.filter(r => !r.generic || r.text);
+    if (!results.length) return { error: "No results found" };
     if (searchCache.size >= 100) searchCache.clear();
     searchCache.set(key, { at: Date.now(), results });
     return { results };
@@ -553,7 +581,8 @@ function dropInventedLinks(text, known) {
 
 // A request for a list of news, not for an explanation or a piece of writing
 const wantsHeadlines = text => /\b(news|headlines)\b/i.test(text) && !/\b(why|how|explain|summari[sz]e|compare|write|draft)\b/i.test(text);
-const headline = s => "[" + safeLabel(s.title) + "](" + safeUrl(s.url) + ")\n  " + safeLabel(s.publisher) + " · " + showDate(s.date);
+const shownDate = s => showDate(s.date) + (s.dateFrom === "search" && s.date ? " (date from search index, not checked on the page)" : "");
+const headline = s => "[" + safeLabel(s.title) + "](" + safeUrl(s.url) + ")\n  " + safeLabel(s.publisher) + " · " + shownDate(s);
 
 function finishReply(text, web, message, question, images = []) {
   // Nothing was searched: only remove citation numbers that point to nothing (code stays as written)
@@ -604,7 +633,7 @@ function finishReply(text, web, message, question, images = []) {
   if (!list.length) return reply;
   const heading = showAll ? "Sources and related articles" : used.length ? "Sources" : "Search results (not cited in the answer)";
   return reply + "\n\n**" + heading + "**\n" +
-    list.map((s, i) => (i + 1) + ". [" + safeLabel(s.title) + "](" + safeUrl(s.url) + ")\n    " + safeLabel(s.publisher) + " · " + showDate(s.date)).join("\n");
+    list.map((s, i) => (i + 1) + ". [" + safeLabel(s.title) + "](" + safeUrl(s.url) + ")\n    " + safeLabel(s.publisher) + " · " + shownDate(s)).join("\n");
 }
 
 async function runTool(name, args, env, owner, memories, web) {

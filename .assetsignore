@@ -11,3 +11,6 @@ test
 package.json
 package-lock.json
 research.js
+AUDIT.md
+live
+live-report.md

@@ -32,7 +32,8 @@ const under = (host, list) => list.find(d => host === d || host.endsWith("." + d
 
 export function publisherOf(url) {
   const host = hostOf(url);
-  const make = (publisher, tier) => ({ publisher, tier, reliable: ["official", "research", "news"].includes(tier) || publisher === "Britannica" });
+  const opinion = /\/(opinion|opinions|commentisfree|editorials?|columns?|columnists?)\//i.test(new URL(url).pathname);
+  const make = (publisher, tier) => ({ publisher, tier, opinion, reliable: ["official", "research", "news"].includes(tier) || publisher === "Britannica" });
   if (under(host, SOCIAL_SITES)) return make(host, "social");
   // forums on a company's own domain are written by the public
   if (/^(community|forum|forums|answers|discuss)\./.test(host)) return make(host, "unknown");
@@ -65,15 +66,25 @@ export function preferredDomains(query) {
 }
 
 const STOP = new Set("the a an and or but of to in on at for from by with as is are was were be been has have had it its this that these those he she they his her their will would can could may might not also said says after before over about into than then which who what when where how why new more most one two".split(" "));
-const flat = t => String(t || "").toLowerCase().replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/(\d),(?=\d{3})/g, "$1");
-export const words = t => [...new Set((flat(t).match(/[\p{L}\p{N}]{3,}/gu) || []).filter(w => !STOP.has(w)).map(w => w.replace(/(ing|ed|es|s)$/, "") || w))];
-const full = s => [s.title, s.content, s.text, s.date].join(" ");
+// The same article text is examined many times, so each result is worked out once
+const memo = fn => { const seen = new Map(); return t => { let v = seen.get(t); if (v === undefined) { if (seen.size >= 500) seen.clear(); seen.set(t, v = fn(t)); } return v; }; };
+const flat = memo(t => String(t || "").toLowerCase().replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/(\d),(?=\d{3})/g, "$1"));
+export const words = memo(t => [...new Set((flat(t).match(/[\p{L}\p{N}]{3,}/gu) || []).filter(w => !STOP.has(w)).map(w => w.replace(/(ing|ed|es|s)$/, "") || w))]);
+const wordSet = memo(t => new Set(words(t)));
+const squashed = memo(t => flat(t).replace(/[\s-]+/g, ""));
+const figuresIn = memo(t => new Set(flat(t).match(/\d+(?:\.\d+)?/g) || []));
+const lines = memo(t => t.split(/(?<=[.!?])\s+|\n+/));
+const plain = memo(t => (flat(t).match(/[\p{L}\p{N}]+/gu) || []).join(" "));
+// Evidence comes from the article body. The headline repeated inside the page is removed, so it cannot prove itself.
+const sentences = s => { const title = plain(s.title); return lines(String(s.text || s.content || "")).filter(line => plain(line) !== title); };
+const full = s => sentences(s).join(" ") + " " + (s.date || "");
 
 // ---------- Independence ----------
 const WIRE = /(?:according to|reported by|first reported by|citing|originally published (?:by|on|in))\s+(?:the\s+)?(Reuters|Associated Press|AP\b|AFP|Bloomberg|Financial Times|BBC)|\((Reuters|AP|AFP)\)/i;
 const REPORTED = /\b(Reuters|Associated Press|AP|AFP|Bloomberg|Financial Times|BBC)(?:\s+News)?\s+(?:first\s+)?(?:reported|reports)\b/;
 const wireOf = s => { const all = String(s.content + " " + (s.text || "")), m = all.match(WIRE) || all.match(REPORTED); if (!m) return ""; const name = (m[1] || m[2]).toLowerCase(); return name === "ap" || name === "associated press" ? "ap news" : name; };
-const shingles = s => { const w = flat(s.text || s.content).match(/[\p{L}\p{N}]+/gu) || []; return new Set(w.slice(0, 700).map((_, i) => w.slice(i, i + 5).join(" ")).slice(0, -4)); };
+const grams = memo(t => { const w = flat(t).match(/[\p{L}\p{N}]+/gu) || []; return new Set(w.slice(0, 700).map((_, i) => w.slice(i, i + 5).join(" ")).slice(0, -4)); });
+const shingles = s => grams(s.text || s.content);
 
 export function sameReport(a, b) {
   const wa = wireOf(a), wb = wireOf(b), pa = a.publisher.toLowerCase(), pb = b.publisher.toLowerCase();
@@ -117,8 +128,8 @@ const squash = t => flat(t).replace(/[\s-]+/g, "");
 
 // Returns what in the claim cannot be found in the cited pages
 export function missingFrom(claim, sources, english = true) {
-  const all = sources.map(full).join(" "), hay = flat(all), tight = squash(all), missing = [];
-  const known = new Set(hay.match(/\d+(?:\.\d+)?/g) || []);
+  const all = sources.map(full).join(" "), hay = flat(all), tight = squashed(all), missing = [];
+  const known = figuresIn(all);
   if ((flat(claim).match(/\d+(?:\.\d+)?/g) || []).some(n => n.replace(".", "").length >= 2 && !known.has(n))) missing.push("figure");
   for (const m of claim.matchAll(/["“]([^"”]{12,})["”]/g)) if (!hay.includes(flat(m[1]).replace(/[.,!?]+$/, ""))) missing.push("quotation");
   if ((claim.match(MODEL) || []).some(m => !tight.includes(squash(m)))) missing.push("product name");
@@ -126,7 +137,7 @@ export function missingFrom(claim, sources, english = true) {
   const names = claim.match(/(?<![.!?]\s|^)\b\p{Lu}[\p{Ll}]+(?:\s+\p{Lu}[\p{Ll}]+)+/gu) || [];
   if (names.some(n => !hay.includes(flat(n.split(/\s+/).at(-1))))) missing.push("name");
   const mine = words(claim);
-  if (english && mine.length >= 5) { const have = new Set(words(all)); if (mine.filter(w => have.has(w)).length / mine.length < 0.35) missing.push("statement"); }
+  if (english && mine.length >= 5) { const have = wordSet(all); if (mine.filter(w => have.has(w)).length / mine.length < 0.35) missing.push("statement"); }
   return [...new Set(missing)];
 }
 
@@ -146,22 +157,28 @@ export function labelClaim(claim, cited, all, english = true) {
   const topic = words(claim);
   const hedged = HEDGE.test(claim) || cited.some(s => full(s).split(/(?<=[.!?])\s+/).some(line => HEDGE.test(line) && topic.filter(w => words(line).includes(w)).length >= topic.length * 0.6));
   if (hedged) return { label: "Alleged", why: "the source presents this as a claim" };
+  if (cited.every(s => s.opinion)) return { label: "Opinion or prediction", why: "from an opinion piece" };
   if (GUESS.test(claim)) return { label: "Opinion or prediction", why: "not an established fact" };
   const pages = cited.filter(s => s.text);
   if (!pages.length) return { label: "Unverified", why: "article text could not be read" };
-  const primary = pages.find(s => s.tier === "official" && (/\.(gov|mil)(\.|\/|$)/.test(new URL(s.url).hostname) || Object.entries(OFFICIAL).some(([d, [name, about]]) => s.publisher === name && about.test(claim))));
-  if (primary) return { label: "Officially confirmed", why: "primary source: " + primary.publisher };
+  const checks = pages.map(s => ({ s, ...evidenceFor(claim, s, english) }));
+  const best = checks.find(c => c.level === "full") || checks.find(c => c.level === "partial");
+  if (!best) return { label: "Unverified", why: "the article text does not support this", unsupported: true, missing: checks[0].missing };
+  if (best.level === "partial") return { label: "Partly supported", why: "not shown in the article: " + best.missing.join(", "), evidence: best.quote };
+  const evidence = best.quote;
+  const primary = checks.filter(c => c.level === "full").map(c => c.s).find(s => s.tier === "official" && (/\.(gov|mil)(\.|\/|$)/.test(new URL(s.url).hostname) || Object.entries(OFFICIAL).some(([d, [name, about]]) => s.publisher === name && about.test(claim))));
+  if (primary) return { label: "Officially confirmed", why: "primary source: " + primary.publisher, evidence };
   const solid = pages.filter(s => established(s) && supports(claim, s, english));
-  if (originCount(solid) >= 2) return { label: "Independently corroborated", why: [...new Set(solid.map(s => s.publisher))].join(" and ") };
-  if (solid.length) return { label: ONE, why: solid[0].publisher };
+  if (originCount(solid) >= 2) return { label: "Independently corroborated", why: [...new Set(solid.map(s => s.publisher))].join(" and "), evidence };
+  if (solid.length) return { label: ONE, why: solid[0].publisher, evidence };
   // A report that only passes on a company's announcement is still credible reporting of what was announced
   const relay = pages.find(s => established(s) && repeatsAnnouncement(claim, s));
-  if (relay) return { label: ONE, why: relay.publisher + ", repeating the organisation's announcement" };
+  if (relay) return { label: ONE, why: relay.publisher + ", repeating the organisation's announcement", evidence };
   return { label: "Unverified", why: "insufficient evidence" };
 }
 
 // Established publishers, and peer-reviewed journals. A preprint is not one.
-const established = s => s.tier === "news" || (s.tier === "research" && /^(Nature|Science|The Lancet|NEJM)$/.test(s.publisher));
+const established = s => s.opinion ? false : s.tier === "news" || (s.tier === "research" && /^(Nature|Science|The Lancet|NEJM)$/.test(s.publisher));
 const ONE = "Credibly reported — one established source";
 
 // Splits an answer into claims, labels each, and drops citations that do not support their sentence
@@ -181,9 +198,69 @@ export function checkClaims(text, sources, english = true) {
 }
 
 export function factBlock(claims, detailed) {
-  const show = claims.filter(c => c.unsupported || c.label === "Disputed" || c.label === "Alleged" || (detailed && c.cited)).slice(0, 5);
+  const show = claims.filter(c => c.unsupported || c.label === "Disputed" || c.label === "Alleged" || c.label === "Partly supported" || (detailed && c.cited)).slice(0, 5);
   const short = t => { const s = t.replace(/[\[\]()<>|]/g, "").replace(/https?:\S+/g, ""); return s.length > 80 ? s.slice(0, 77) + "…" : s; };
-  return show.length ? "\n\n**Fact check** (automatic wording check, not proof)\n\n" + show.map(c => "- **" + c.label + ":** " + short(c.claim) + " (" + c.why + ")").join("\n") : "";
+  return show.length ? "\n\n**Fact check** (automatic wording check, not proof)\n\n" + show.map(c => "- **" + c.label + ":** " + short(c.claim) + " (" + c.why + ")" + (c.evidence ? "\n  Evidence: “" + c.evidence + "”" : "")).join("\n") : "";
+}
+
+// ---------- Evidence ----------
+const NEGATION = /\b(not|no|never|denie[sd]|deny)\b|n['’]t\b/i;
+// The closest sentence in the article, at most 14 words of it, and what the article does not show
+export function evidenceFor(claim, source, english = true) {
+  const want = words(claim);
+  let line = "", top = 0;
+  for (const s of sentences(source)) { const have = wordSet(s); const n = want.filter(w => have.has(w)).length; if (n > top) { top = n; line = s; } }
+  const have = wordSet(full(source));
+  const absent = want.filter(w => !have.has(w)), missing = missingFrom(claim, [source], english);
+  const negated = top >= want.length * 0.6 && NEGATION.test(line) !== NEGATION.test(claim);
+  if (negated) missing.push("agreement (one sentence is negated and the other is not)");
+  const level = !line || negated || (english && absent.length > want.length * 0.6) ? "none" : missing.length || (english && absent.length > want.length * 0.3) ? "partial" : "full";
+  if (level !== "full") missing.push(...absent.slice(0, 4).map(w => "“" + w + "”"));
+  const parts = line.split(/\s+/).filter(Boolean);
+  const at = Math.max(0, parts.findIndex(p => words(p).some(w => want.includes(w))) - 2);
+  const quote = (at ? "…" : "") + parts.slice(at, at + 14).join(" ").replace(/[\[\]()<>*_`|"“”]/g, "") + (at + 14 < parts.length ? "…" : "");
+  return { level, quote, missing };
+}
+
+// ---------- The article page itself ----------
+const GENERIC = new Set("home news latest live technology tech ai business markets world politics sport sports africa nigeria video opinion article page untitled breaking headlines the and".split(" "));
+const unescape = t => String(t || "").replace(/&#x([0-9a-f]+);/gi, (a, n) => String.fromCodePoint(parseInt(n, 16) % 0x110000)).replace(/&#(\d+);/g, (a, n) => String.fromCodePoint(n % 0x110000))
+  .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;|&gt;/g, " ").replace(/&amp;/g, "&");
+
+export function cleanTitle(title, publisher = "") {
+  let t = unescape(title).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  const tail = t.match(/^(.*?)\s+[-|–—]\s+([^-|–—]+)$/);
+  if (tail && publisher && plain(tail[2]).includes(plain(publisher).split(" ")[0])) t = tail[1];
+  return t.slice(0, 200);
+}
+export function isGeneric(title, publisher = "") {
+  const w = plain(cleanTitle(title, publisher)).split(" ").filter(x => x && !plain(publisher).split(" ").includes(x));
+  return !w.length || w.every(x => GENERIC.has(x)) || /are you a robot|access denied|just a moment|page not found|subscribe to/i.test(title);
+}
+
+function realDate(value) {
+  const t = Date.parse(value);
+  return /^\d{4}-\d\d-\d\d/.test(value || "") && t > Date.parse("1995-01-01") && t < Date.now() + 86400000 ? value.slice(0, 25) : "";
+}
+// Headline and publication date as the page states them. Modified dates are never used.
+export function pageDetails(html, publisher = "") {
+  const meta = {};
+  for (const [tag] of html.matchAll(/<meta\b[^>]*>/gi)) {
+    const key = tag.match(/\b(?:property|name|itemprop)\s*=\s*["']([^"']+)["']/i), value = tag.match(/\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+    if (key && value) meta[key[1].toLowerCase()] ||= value[1] ?? value[2];
+  }
+  const json = key => { const m = html.match(new RegExp('"' + key + '"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"')); if (!m) return ""; try { return JSON.parse('"' + m[1] + '"'); } catch { return ""; } };
+  const title = [json("headline"), meta["og:title"], meta["twitter:title"], html.match(/<h1\b[^>]*>([\s\S]{1,400}?)<\/h1>/i)?.[1]]
+    .map(t => t ? cleanTitle(t, publisher) : "").find(t => t && !isGeneric(t, publisher)) || "";
+  const date = [json("datePublished"), meta["article:published_time"], meta["datepublished"], meta["pubdate"]].map(realDate).find(Boolean) || "";
+  return { title, date, opinion: /opinion|editorial|column/i.test(meta["article:section"] || "") };
+}
+
+// Keeps results that share a specific word with the question, when any do
+export function relevantOnly(results, query) {
+  const want = words(query).filter(w => !GENERIC.has(w) && !["today", "current", "recent", "new"].includes(w));
+  const hits = results.filter(r => { const have = new Set(words(r.title + " " + r.content + " " + r.text)); return want.some(w => have.has(w)); });
+  return want.length && hits.length ? hits : results;
 }
 
 // ---------- Headlines ----------
@@ -194,7 +271,7 @@ const repeatsAnnouncement = (claim, s) => Object.values(OFFICIAL).some(([name, a
 // Stricter than a citation check: at least half the claim's words and every detail (denials are caught by conflicts)
 function supports(claim, s, english = true) {
   const mine = words(claim), have = new Set(words(full(s)));
-  return mine.length > 0 && mine.filter(w => have.has(w)).length / mine.length >= 0.5 && !missingFrom(claim, [s], english).length && !repeatsAnnouncement(claim, s);
+  return mine.length > 0 && mine.filter(w => have.has(w)).length / mine.length >= 0.5 && evidenceFor(claim, s, english).level === "full" && !repeatsAnnouncement(claim, s);
 }
 
 export function headlineLabel(source, all) {
@@ -203,6 +280,10 @@ export function headlineLabel(source, all) {
   if (GUESS.test(title)) return { label: "Opinion or prediction", confirmed: false };
   if (conflicts(title, all)) return { label: "Disputed", confirmed: false };
   if (!source.text) return { label: "Unverified — article text could not be read", confirmed: false };
+  if (source.opinion) return { label: "Opinion piece", confirmed: false };
+  if (source.generic) return { label: "Unverified — original headline unavailable", confirmed: false };
+  const own = evidenceFor(title, source);
+  if (own.level !== "full") return { label: own.level === "partial" ? "Partly supported" : "Unverified — article text does not support the headline", confirmed: false, evidence: own };
   const solid = all.filter(s => s.text && established(s) && supports(title, s));
   if (originCount(solid) >= 2) return { label: "Independently corroborated", confirmed: true };
   if (source.tier === "official") return { label: "Officially confirmed by a primary source (not independent confirmation)", confirmed: true };
@@ -212,8 +293,14 @@ export function headlineLabel(source, all) {
 
 // The app writes news lists itself, so an unchecked headline can never sit under "Confirmed"
 export function headlineReply(sources, line) {
-  const items = sources.slice(0, 8).map(s => ({ s, ...headlineLabel(s, sources) }));
-  const list = group => group.map(i => "- **" + i.label + ":** " + line(i.s)).join("\n");
+  const items = sources.filter(s => /^https?:\/\//i.test(s.url || "")).slice(0, 8).map(s => ({ s, ...headlineLabel(s, sources) }));
+  const detail = ({ s, evidence }) => {
+    if (!s.text) return "\n  Limitation: the article could not be read, so nothing in it was checked.";
+    const e = evidence || evidenceFor(s.title, s);
+    return (e.quote ? "\n  Evidence: “" + e.quote + "”" : "\n  Evidence: none found") + (e.level !== "full" && e.missing.length ? "\n  Missing: " + e.missing.join(", ") : "") +
+      (s.pageFailed ? "\n  Limitation: the publisher’s page could not be opened; text came from the search service." : "");
+  };
+  const list = group => group.map(i => "- **" + i.label + ":** " + line(i.s) + detail(i)).join("\n");
   const sections = [["Confirmed headlines", items.filter(i => i.confirmed)], ["Credibly reported", items.filter(i => i.credible)], ["Not confirmed", items.filter(i => !i.confirmed && !i.credible)]];
   const read = items.filter(i => i.s.text).length;
   return sections.filter(([, g]) => g.length).map(([name, g]) => "**" + name + "**\n\n" + list(g)).join("\n\n") +
