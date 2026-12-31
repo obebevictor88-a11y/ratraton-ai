@@ -446,12 +446,12 @@ header>button[aria-label="Chat history"]{visibility:hidden}
     <p id="passNote"></p>
   </details>
   <details class="note" ontoggle="if (this.open) loadMemory()"><summary>Memory</summary>
-    <p>Type "Remember that ..." in a chat to save something.</p>
+    <p>Type "Remember that ..." in a chat to save something, or "Forget that ..." to remove it.</p>
     <div id="memory"></div>
   </details>
   <details class="note"><summary>About and privacy</summary>
     <p>Made by obebevictor88. Upgraded RATRATON: streaming, real tool-using Agent (web search, calculator, memory, image generation), multi-provider fallback (Groq + OpenRouter), stronger models, and 🎨 Generate image. Pro is strongest. Coding is for code. Vision understands photos.</p>
-    <p>When Auto memory is on (change it in Settings), lasting facts you mention about yourself are saved to Memory, where you can delete them. Your newest 30 chats are saved on this device and in your account on Cloudflare, so they follow you when you log in. Deleting a chat removes it from your account. Photos, and snapshots from videos, are sent to get a reply and are not saved. Text from attached files is sent with your questions until you remove it, and is not saved. Voice input uses your browser's speech service, which may send the audio to the browser maker. When web search is on, your question is also sent to Tavily. Your messages pass through Cloudflare and Groq to get replies. The account storage keeps your username, a scrambled form of your password, and anything you ask it to remember, and your profile. Friend messages are stored on Cloudflare, are not end-to-end encrypted, and recent ones are shown to the app owner if reported. Don't share secrets here.</p>
+    <p>When Auto memory is on (change it in Settings), lasting facts you mention about yourself are saved to Memory, where you can delete them. Your newest 30 chats are saved on this device and in your account on Cloudflare, so they follow you when you log in. Deleting a chat removes it from your account. Photos, and snapshots from videos, are sent to get a reply and are not saved. Text from attached files is sent with your questions until you remove it, and is not saved. Voice input uses your browser's speech service, which may send the audio to the browser maker. When web search is on, your question is also sent to Tavily. Your messages pass through Cloudflare to AI services (Groq, and backups such as Google Gemini or OpenRouter) to get replies. Source site icons load from DuckDuckGo, which sees the site names. The account storage keeps your username, a scrambled form of your password, and anything you ask it to remember, and your profile. Friend messages are stored on Cloudflare, are not end-to-end encrypted, and recent ones are shown to the app owner if reported. Don't share secrets here.</p>
   </details>
   <h3>More</h3>
   <button onclick="openFriends(false)">👥 Friends</button>
@@ -744,7 +744,10 @@ async function pickPhoto(file) {
     const canvas = document.createElement("canvas");
     canvas.width = img.width * scale;
     canvas.height = img.height * scale;
-    canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+    const pen = canvas.getContext("2d");
+    pen.fillStyle = "#fff"; // see-through parts would otherwise turn black in a JPG
+    pen.fillRect(0, 0, canvas.width, canvas.height);
+    pen.drawImage(img, 0, 0, canvas.width, canvas.height);
     URL.revokeObjectURL(img.src);
     photo = canvas.toDataURL("image/jpeg", 0.8);
     $("picked").hidden = false;
@@ -979,7 +982,9 @@ async function changePassword() {
   $("passNote").textContent = "Please wait...";
   try {
     const { data } = await api("password", { oldKey: await scramble(username, oldPass), newKey: await scramble(username, newPass) });
-    $("passNote").textContent = data.ok ? "Password changed." : data.error;
+    // Changing the password ends other sessions, and this phone gets a new one
+    if (data.token) { token = data.token; save("token", token); }
+    $("passNote").textContent = data.ok ? "Password changed. Other devices were logged out." : data.error;
     if (data.ok) $("oldPass").value = $("newPass").value = "";
   } catch (e) {
     $("passNote").textContent = "Connection error. Try again.";
@@ -1765,9 +1770,18 @@ function plainLinks(node, text) {
   node.replaceChildren(body);
 }
 
+// Only pictures the app made may load by themselves. Any other address could be used to send chat text to a stranger.
+const OWN_PICTURE = /^(\/img\/[a-f0-9]{64}$|data:image\/|https:\/\/([a-z0-9-]+\.)*together\.(ai|xyz)\/)/;
+let pictureRule = false;
+
 function format(node, text) {
   text = prettyMath(text);
   if (!window.marked || !window.DOMPurify) return plainLinks(node, text);
+  // Done while cleaning, because the browser starts loading a picture as soon as it is put on an element
+  if (!pictureRule) {
+    DOMPurify.addHook("afterSanitizeAttributes", n => { if (n.nodeName === "IMG" && !OWN_PICTURE.test(n.getAttribute("src") || "")) n.removeAttribute("src"); });
+    pictureRule = true;
+  }
   const body = el("div", "md", "");
   body.innerHTML = DOMPurify.sanitize(marked.parse(text, { breaks: true }), {
     ALLOWED_TAGS: ["p", "br", "strong", "em", "b", "i", "ul", "ol", "li", "h1", "h2", "h3", "h4", "code", "pre", "blockquote", "a", "table", "thead", "tbody", "tr", "th", "td", "img", "hr"],
@@ -1776,6 +1790,7 @@ function format(node, text) {
   });
   body.querySelectorAll("a").forEach(a => { a.target = "_blank"; a.rel = "noopener noreferrer"; });
   body.querySelectorAll("img").forEach(img => {
+    if (!img.getAttribute("src")) return img.replaceWith(document.createTextNode(img.alt || "(picture not loaded)"));
     img.style.maxWidth = "100%";
     img.style.borderRadius = "12px";
     img.loading = "lazy";
@@ -1857,7 +1872,7 @@ talker.innerHTML = '<span class="head"><svg viewBox="0 0 100 100" aria-hidden="t
 const portrait = new Image();
 portrait.alt = "";
 portrait.onload = () => talker.querySelector(".head").replaceChildren(portrait);
-portrait.src = "/ratraton.png";
+portrait.src = "/ratraton.PNG"; // file names are case-sensitive online
 talker.onclick = () => { if (isSpeaking()) stopVoice(); };
 document.body.append(talker);
 setInterval(() => {
@@ -2330,7 +2345,7 @@ function draw() {
     const node = bubble(m);
     const asked = current.messages[i - 1];
     // Retry only the last answer, and not ones that had a photo or saved a memory
-    if (i === current.messages.length - 1 && m.role === "assistant" && asked && !/^(📷|🎬|\s*(please\s+)?remember\b)/i.test(asked.content)) {
+    if (i === current.messages.length - 1 && m.role === "assistant" && asked && !/^(📷|🎬|\s*(please\s+)?(remember|forget)\b)/i.test(asked.content)) {
       const row = node.querySelector(".acts");
       row.insertBefore(iconButton("retry", "Try again", retry), row.children[4] || null);
     }

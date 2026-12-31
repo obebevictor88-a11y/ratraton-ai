@@ -25,6 +25,7 @@ RATRATON is a free AI assistant built by Victor. Chat, make pictures and short v
 |--------|-----------|---------|
 | `GROQ_API_KEY` | Yes (or OpenRouter) | Main chat models |
 | `TAVILY_API_KEY` | Recommended | Web search + Agent search |
+| `GEMINI_API_KEY` | Optional | Backup chat models |
 | `TOGETHER_API_KEY` | For best images | Flux image generation |
 | `OPENROUTER_API_KEY` | Optional | Chat fallback + alternative images |
 | `INVITE_CODE` | Optional | Restrict registration |
@@ -43,6 +44,10 @@ Get free/cheap keys:
    - Agent mode (can now generate images too)
    - Menu → 🎨 Generate image
    - Web search
+
+## Tests
+
+`node test/worker.test.mjs` (Node 22.5 or newer). No keys or internet needed: AI and search are faked.
 
 ## Features summary
 

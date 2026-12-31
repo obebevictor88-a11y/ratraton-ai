@@ -1,6 +1,6 @@
 // Shows a notification when the server signals that something is new
 self.addEventListener("push", e => e.waitUntil(self.registration.showNotification("RATRATON", {
-  body: "You have a new message or alert.", icon: "/ratraton.png", tag: "ratraton", renotify: true
+  body: "You have a new message or alert.", icon: "/ratraton.PNG", tag: "ratraton", renotify: true
 })));
 self.addEventListener("notificationclick", e => {
   e.notification.close();
