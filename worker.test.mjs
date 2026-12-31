@@ -9,6 +9,8 @@ import assert from "node:assert/strict";
 const dir = mkdtempSync(join(tmpdir(), "rat-"));
 const file = join(dir, "w.mjs");
 writeFileSync(file, readFileSync(new URL("../worker.js", import.meta.url), "utf8") + "\nexport { calculate, runTool, finishReply, trimHistory };");
+writeFileSync(join(dir, "research.js"), readFileSync(new URL("../research.js", import.meta.url)));
+writeFileSync(join(dir, "package.json"), '{"type":"module"}');
 const mod = await import(pathToFileURL(file));
 const worker = mod.default;
 console.log = () => {}; // the Worker logs expected failures
@@ -321,6 +323,25 @@ await test("other endpoints still work: share page, image, vision, logout, heade
   assert.equal((await worker.fetch(new Request("https://app/"), env, {})).headers.get("x-frame-options"), "DENY");
   await post(env, "/api/logout", {}, t);
   assert.equal((await post(env, "/api/memory", {}, t)).status, 401);
+});
+
+await test("missing dates, search pages and invented links", async () => {
+  const env = makeEnv(); const t = await join_(env, "ada");
+  search = () => [hit(1), hit(2, { url: "https://google.com/search?q=rice" }), hit(3)];
+  model = () => ({ content: "It was 4500 naira [1]. See [more](https://fake.example/story)." });
+  const reply = (await chat(env, t, { message: "price of cement in nigeria", web: true })).data.reply;
+  assert.match(reply, /date not given/);
+  assert.doesNotMatch(reply, /google\.com|fake\.example/);
+  const sent = calls.find(c => c.search).search;
+  assert.equal(sent.include_domains_mode, "prefer");
+});
+
+await test("search timeout is reported", async () => {
+  const env = makeEnv(); const t = await join_(env, "ada");
+  const real = globalThis.fetch;
+  globalThis.fetch = (url, o) => url.includes("tavily") ? Promise.reject(new DOMException("t", "TimeoutError")) : real(url, o);
+  try { assert.match((await chat(env, t, { message: "latest news in Lagos" })).data.reply, /verification was unavailable/); }
+  finally { globalThis.fetch = real; }
 });
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);

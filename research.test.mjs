@@ -1,0 +1,52 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { publisherOf, isUnwanted, originCount, labelClaim, checkClaims } from "../research.js";
+
+const body = "The central bank raised the interest rate to 27 percent on Tuesday in Abuja.";
+const src = (url, extra = {}) => ({ url, ...publisherOf(url), title: "Rate decision " + url, content: body, text: body, date: "", ...extra });
+const claim = "The central bank raised the interest rate to 27 percent.";
+const a = src("https://reuters.com/a");
+const b = src("https://bbc.com/b", { text: "Borrowing will cost more after policymakers in Abuja lifted the interest rate to 27 percent; the central bank raised it on Tuesday.", content: "" });
+const label = (c, cited, all = cited) => labelClaim(c, cited, all).label;
+
+test("trusted and untrusted publishers", () => {
+  assert.equal(publisherOf("https://www.reuters.com/x").reliable, true);
+  for (const u of ["https://reuters.com.evil.net/x", "https://randomnews.io/x", "https://community.openai.com/x"]) assert.equal(publisherOf(u).reliable, false, u);
+});
+test("official announcements confirm only their own organisation", () => {
+  const o = src("https://openai.com/news/x", { text: "OpenAI today released a new voice feature for ChatGPT users.", content: "" });
+  assert.equal(label("OpenAI released a new voice feature for ChatGPT.", [o]), "Confirmed");
+  assert.notEqual(label("A new voice feature was released for users today.", [o]), "Confirmed");
+});
+test("duplicate and syndicated copies count once", () => {
+  const long = Array.from({ length: 60 }, (_, i) => "word" + i).join(" ");
+  assert.equal(originCount([src("https://one.com/a", { text: long }), src("https://two.com/b", { text: long })]), 1);
+  assert.equal(originCount([a, src("https://punchng.com/c", { text: body + " (Reuters)" })]), 1);
+});
+test("two independent sources", () => {
+  assert.equal(label(claim, [a, b]), "Independently reported");
+  assert.equal(label(claim, [a]), "Unverified");
+});
+test("unsupported claims and invented details lose their citation", () => {
+  const r = checkClaims("The central bank raised the interest rate to 35 percent [1].", [a]);
+  assert.equal(r.claims[0].unsupported, true);
+  assert.doesNotMatch(r.text, /\[1\]/);
+  assert.equal(checkClaims("OpenAI has launched GPT-9 for every single user [1].", [a]).claims[0].unsupported, true);
+});
+test("invented and non-article links", () => {
+  assert.ok(isUnwanted("https://google.com/search?q=x"));
+  assert.ok(isUnwanted("https://msn.com/en/news/x"));
+  assert.ok(!isUnwanted("https://reuters.com/world/x"));
+});
+test("allegations are not presented as facts", () => {
+  const s = src("https://reuters.com/z", { text: "Police allege the director stole company funds over several years.", content: "" });
+  assert.equal(label("The director stole company funds over several years.", [s]), "Alleged");
+});
+test("conflicting reports", () => {
+  const x = src("https://reuters.com/c", { text: "The Lagos market fire killed 12 people.", content: "" });
+  const y = src("https://bbc.com/d", { text: "Officials say the Lagos market fire killed 30 people.", content: "" });
+  assert.equal(label("The Lagos market fire killed 12 people.", [x], [x, y]), "Disputed");
+});
+test("snippet only is never confirmed", () => {
+  assert.equal(label(claim, [{ ...a, text: "" }, { ...b, text: "", content: body }]), "Unverified");
+});

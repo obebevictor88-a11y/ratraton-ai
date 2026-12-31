@@ -37,7 +37,7 @@ Get free/cheap keys:
 
 ## Deploy
 
-1. Replace `worker.js` and `index.html` with the new versions.
+1. Commit `worker.js`, `research.js` and `.assetsignore` together.
 2. Add the secrets above in Cloudflare Worker settings.
 3. Deploy and test:
    - Normal streaming chat
@@ -47,7 +47,7 @@ Get free/cheap keys:
 
 ## Tests
 
-`node test/worker.test.mjs` (Node 22.5 or newer). No keys or internet needed: AI and search are faked.
+`node test/worker.test.mjs` and `node --test test/research.test.mjs` (Node 22.12 or newer). No keys or internet needed: AI and search are faked.
 
 ## Features summary
 
